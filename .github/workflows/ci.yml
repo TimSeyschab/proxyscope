@@ -41,8 +41,10 @@ jobs:
 
       - name: Run tests with coverage
         run: |
-          poetry run coverage run -m unittest discover -s tests -p "test_*.py" -v
+          poetry run coverage run -m pytest tests -q
           poetry run coverage report
+          poetry run coverage json -o coverage.json
+          poetry run python scripts/check_branch_coverage.py coverage.json
 
       - name: Build package
         run: poetry build

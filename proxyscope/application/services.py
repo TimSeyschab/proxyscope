@@ -1,74 +1,73 @@
 from dataclasses import dataclass
 
 from proxyscope.application.actions import (
-    PolicyEditor,
-    ReplayRequest,
-    ResponseEditor,
     RuntimeReplayActionService,
     RuntimeResponseEditActionService,
 )
+from proxyscope.application.artifacts import ArtifactStore, InMemoryArtifactStore
 from proxyscope.application.commands.runtime_service import RuntimeCommandService
 from proxyscope.application.configuration import RuntimeConfigurationService
+from proxyscope.application.events import EventBus
 from proxyscope.application.journal import RequestJournal
-from proxyscope.application.policies import PolicyApplicationService
-from proxyscope.application.policy_administration import PolicyAdministrationService
 from proxyscope.application.requests import RequestApplicationService
 from proxyscope.application.response_edits import ResponseModifierService
 from proxyscope.application.runtime_settings import RuntimeSettingsState
-from proxyscope.application.runtime_view import RuntimeViewApplicationService
-from proxyscope.application.sessions import ExportEntries, LoadEntries, SessionApplicationService
+from proxyscope.application.service_adapters import RuntimeApplicationAdapters
+from proxyscope.application.sessions import SessionApplicationService
 from proxyscope.application.settings import SettingsApplicationService
+from proxyscope.application.traffic_rules import TrafficRuleAdministrationService
 
 
 @dataclass(frozen=True)
 class RuntimeApplicationServices:
     requests: RequestApplicationService
-    policies: PolicyApplicationService
     sessions: SessionApplicationService
     settings: SettingsApplicationService
-    runtime_view: RuntimeViewApplicationService
     runtime_commands: RuntimeCommandService
     replay: RuntimeReplayActionService
     response_edits: RuntimeResponseEditActionService
+    traffic_rules: TrafficRuleAdministrationService
 
 
 def create_runtime_application_services(
     *,
     settings: RuntimeSettingsState,
-    policies: PolicyAdministrationService,
     configuration: RuntimeConfigurationService,
     request_journal: RequestJournal,
     response_modifier: ResponseModifierService,
     proxy_base_url: str | None,
-    policy_editor: PolicyEditor,
-    replay_request: ReplayRequest,
-    response_editor: ResponseEditor,
-    export_entries: ExportEntries,
-    load_entries: LoadEntries,
+    adapters: RuntimeApplicationAdapters,
+    event_bus: EventBus | None = None,
+    artifact_store: ArtifactStore | None = None,
+    traffic_rules: TrafficRuleAdministrationService | None = None,
 ) -> RuntimeApplicationServices:
+    resolved_artifact_store = artifact_store or InMemoryArtifactStore()
+    resolved_traffic_rules = traffic_rules or TrafficRuleAdministrationService(
+        event_bus=event_bus,
+        on_change=configuration.set_traffic_rules,
+    )
     request_service = RequestApplicationService(request_journal)
-    policy_service = PolicyApplicationService(policies, configuration, policy_editor=policy_editor)
     return RuntimeApplicationServices(
         requests=request_service,
-        policies=policy_service,
         sessions=SessionApplicationService(
             request_journal,
-            export_entries=export_entries,
-            load_entries=load_entries,
+            export_entries=adapters.export_entries,
+            load_entries=adapters.load_entries,
         ),
         settings=SettingsApplicationService(settings, configuration),
-        runtime_view=RuntimeViewApplicationService(
-            settings=settings,
-            policies=policies,
-            configuration=configuration,
-            requests=request_service,
+        runtime_commands=RuntimeCommandService(settings=settings, configuration=configuration),
+        replay=RuntimeReplayActionService(
+            proxy_base_url=proxy_base_url,
+            replay_request=adapters.replay_request,
+            event_bus=event_bus,
+            artifact_store=resolved_artifact_store,
         ),
-        runtime_commands=RuntimeCommandService(settings=settings, policies=policies, configuration=configuration),
-        replay=RuntimeReplayActionService(proxy_base_url=proxy_base_url, replay_request=replay_request),
         response_edits=RuntimeResponseEditActionService(
             response_modifier,
-            policies,
+            resolved_traffic_rules,
             configuration,
-            response_editor=response_editor,
+            response_editor=adapters.response_editor,
+            event_bus=event_bus,
         ),
+        traffic_rules=resolved_traffic_rules,
     )

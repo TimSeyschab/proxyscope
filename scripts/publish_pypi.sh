@@ -20,7 +20,9 @@ poetry check
 poetry run ruff format --check proxyscope tests scripts
 poetry run ruff check proxyscope tests scripts
 poetry run pyright
-poetry run coverage run -m unittest discover -s tests -p "test_*.py"
+poetry run coverage run -m pytest tests -q
 poetry run coverage report
+poetry run coverage json -o coverage.json
+poetry run python scripts/check_branch_coverage.py coverage.json
 poetry build
 poetry publish --no-interaction

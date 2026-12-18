@@ -1,55 +1,56 @@
-import unittest
+from unittest.mock import Mock
 
-from proxyscope.application.commands import RuntimeCommandService
-from tests.support.runtime_context import RuntimeTestContext, runtime_dependencies
+import pytest
 
-
-class TestRuntimeCommandService(unittest.TestCase):
-    def test_unknown_command_is_not_handled(self) -> None:
-        service = RuntimeCommandService(**runtime_dependencies(RuntimeTestContext()))
-
-        result = service.execute(
-            "not-a-command",
-            on_cache_toggle=None,
-            on_schedule_policy_edit=lambda _name: None,
-        )
-
-        self.assertFalse(result.handled)
-
-    def test_invalid_quoted_command_reports_syntax_error(self) -> None:
-        service = RuntimeCommandService(**runtime_dependencies(RuntimeTestContext()))
-
-        result = service.execute(
-            'policy add-editor "unterminated',
-            on_cache_toggle=None,
-            on_schedule_policy_edit=lambda _name: None,
-        )
-
-        self.assertTrue(result.handled)
-        self.assertEqual(result.status_message, "Invalid command syntax: No closing quotation")
-
-    def test_dispatches_to_runtime_command_groups(self) -> None:
-        config = RuntimeTestContext()
-        service = RuntimeCommandService(**runtime_dependencies(config))
-        scheduled: list[str] = []
-        rule_name = config.add_static_response_rule(url="https://example.com/mock", method="GET")
-
-        loglevel_result = service.execute_parts(
-            ["loglevel", "DEBUG"],
-            on_cache_toggle=None,
-            on_schedule_policy_edit=scheduled.append,
-        )
-        edit_result = service.execute_parts(
-            ["pol", "edit", rule_name],
-            on_cache_toggle=None,
-            on_schedule_policy_edit=scheduled.append,
-        )
-
-        self.assertEqual(config.log_level_name(), "DEBUG")
-        self.assertEqual(loglevel_result.updated_log_level, config.log_level)
-        self.assertEqual(edit_result.status_message, f"Opening policy editor: {rule_name}")
-        self.assertEqual(scheduled, [rule_name])
+from proxyscope.application.commands.runtime_service import RuntimeCommandService
+from tests.support.runtime_context import RuntimeTestContext
 
 
-if __name__ == "__main__":
-    unittest.main()
+@pytest.fixture
+def runtime_commands():
+    config = RuntimeTestContext()
+    return config, RuntimeCommandService(settings=config.settings_state, configuration=config.configuration)
+
+
+@pytest.mark.parametrize("command", ["", "  ", "unknown", "unknown argument"])
+def test_unknown_or_empty_command_is_unhandled(runtime_commands, command):
+    _, service = runtime_commands
+    assert not service.execute(command, on_cache_toggle=None).handled
+    assert not service.execute_parts([], on_cache_toggle=None).handled
+
+
+def test_malformed_quotes_report_syntax_error(runtime_commands):
+    config, service = runtime_commands
+    before = config.settings
+    result = service.execute('mitm certs-dir "unterminated', on_cache_toggle=None)
+    assert result.handled
+    assert result.status_message.startswith("Invalid command syntax:")
+    assert config.settings == before
+
+
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ("LOGLEVEL", "Current log level: INFO"),
+        ("whitelist show", "Whitelist is empty"),
+        ("wl", "Whitelist is empty"),
+        ("cache", "Cache invalidation: on"),
+        ("mitm show", "MITM: on"),
+        ("config show", "Config path: <not attached>"),
+    ],
+)
+def test_routes_commands_to_correct_handler(runtime_commands, command, message):
+    _, service = runtime_commands
+    result = service.execute(command, on_cache_toggle=None)
+    assert result.handled
+    assert result.status_message.startswith(message)
+
+
+def test_quoted_path_and_cache_callback_reach_handlers(runtime_commands):
+    config, service = runtime_commands
+    service.execute('mitm certs-dir "directory with spaces"', on_cache_toggle=None)
+    assert str(config.mitm_certs_dir) == "directory with spaces"
+    callback = Mock()
+    service.execute("cache off", on_cache_toggle=callback)
+    callback.assert_called_once_with()
+    assert not config.cache_invalidation_enabled

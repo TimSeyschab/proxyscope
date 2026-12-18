@@ -30,10 +30,11 @@ dependencies = [
 'Issue Tracker' = 'https://github.com/TimSeyschab/proxyscope/issues'
 
 [project.scripts]
-proxyscope = "proxyscope.app.main:main"
+proxyscope = "proxyscope.bootstrap.cli:main"
 
 [tool.poetry]
 packages = [{ include = "proxyscope" }]
+include = [{ path = "schemas/runtime-config.schema.json", format = ["sdist", "wheel"] }]
 
 
 [build-system]
@@ -42,9 +43,11 @@ build-backend = "poetry.core.masonry.api"
 
 [dependency-groups]
 dev = [
+    "pytest (>=8.0.0,<10.0.0)",
     "ruff (>=0.15.16,<0.16.0)",
     "pyright (>=1.1.410,<2.0.0)",
-    "coverage (>=7.14.1,<8.0.0)"
+    "coverage (>=7.14.1,<8.0.0)",
+    "jsonschema (>=4.25.0,<5.0.0)"
 ]
 
 [tool.ruff]
@@ -61,10 +64,16 @@ typeCheckingMode = "basic"
 reportMissingImports = false
 reportMissingModuleSource = false
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["backup"]
+
 [tool.coverage.run]
+branch = true
 source = ["proxyscope"]
 
 [tool.coverage.report]
-fail_under = 70
+fail_under = 81
+precision = 2
 show_missing = true
 skip_covered = true

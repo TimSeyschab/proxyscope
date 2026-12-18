@@ -1,217 +1,211 @@
 # proxyscope
 
-`proxyscope` is an interactive HTTP/HTTPS debugging proxy with a terminal UI.  
-It supports request/response inspection, response editing, replay, and both static and editor-based policy rules.
+`proxyscope` is an HTTP/HTTPS debugging proxy with shared traffic processing
+and optional runtime components.
 
-## Features
+## Capabilities
 
-- HTTP forward proxy and HTTPS via `CONNECT`
-- Optional TLS interception (MITM) with a local CA
-- Runtime control directly in the TUI
-- Request/response log with details, filters, export (`json`, `har`), and session persistence
-- Policy type `open_editor` (manually edit responses)
-- Policy type `static_response` (serve static responses)
+- HTTP forwarding, HTTPS tunnels, and optional TLS interception with a local CA.
+- Traffic rules for static responses, header changes, and body rewrites.
+- Mock scenarios backed by the shared traffic-rule engine.
+- Application services for captured traffic, response editing, replay, and session export.
+- Runtime events with optional persistent history.
 
-## Requirements
+The optional terminal UI inspects and exports traffic and edits the attached
+runtime configuration. The CLI starts the proxy and accepts startup options.
 
-- Python `>=3.13`
-- Poetry `2.x` (for development)
+## Install And Run
 
-## Installation
-
-From the repository (recommended for development):
+Development requires Python 3.13 or newer (below 4.0) and Poetry 2.x.
+From the repository root:
 
 ```bash
-git clone <repo-url>
-cd proxyscope
 poetry install
-```
-
-Install from PyPI:
-
-```bash
-pip install proxyscope
-```
-
-## Start
-
-Default start:
-
-```bash
 poetry run proxyscope --host 127.0.0.1 --port 8080
 ```
 
-With a static configuration file:
+For available startup options, use the CLI help:
+
+```bash
+poetry run proxyscope --help
+```
+
+Point a client at the proxy:
+
+```bash
+curl -x http://127.0.0.1:8080 http://example.com/
+```
+
+Stop the CLI with Ctrl+C.
+
+Enable the terminal UI in the runtime configuration, then start
+the proxy normally:
 
 ```bash
 poetry run proxyscope --config ./runtime-config.json
 ```
 
-Without TUI:
+Add `tui` to `components.enabled` to activate the TUI. The Traffic tab shows
+the latest 50 matching exchanges and their request and response details. Host,
+method, status and text filters work together. Use **Export JSON** or **Export
+HAR** to write all matching exchanges currently retained in the journal to the
+path entered in the export field.
+
+The other tabs show runtime events, logs, mockserver rules and configuration.
+With a configuration file attached, use the JSON editor and **Ctrl+S** to save
+settings, traffic rules and mock scenarios. Startup-only settings take effect
+after a restart. Replay, session save/load, the old command prompt and shortcuts,
+and dedicated rule and mockserver controls are deferred.
+
+## Configuration
+
+Load a JSON runtime configuration with `--config`:
 
 ```bash
-poetry run proxyscope --no-ui
+poetry run proxyscope --config ./runtime-config.json
 ```
 
-Available CLI options:
+A minimal configuration is:
 
-- `--host <ip-or-hostname>`
-- `--port <port>`
-- `--config <path>`
-- `--mitm on|off`
-- `--certs-dir <path>`
-- `--no-ui`
-
-## Use Proxy With A Client
-
-Example with `curl`:
-
-```bash
-curl -x http://127.0.0.1:8080 http://httpbin.org/get
-curl -x http://127.0.0.1:8080 https://httpbin.org/get
+```json
+{
+  "schema_version": 2,
+  "settings": {}
+}
 ```
 
-## Screenshots
+Ready-to-run files are available as
+[minimal configuration](examples/runtime-config.minimal.json) and
+[complete configuration](examples/runtime-config.maximal.json).
 
-### Overview
+The supported format is `schema_version: 2`. Static responses belong to traffic
+rules. Mock scenarios define their own static responses, which the mockserver
+projects to runtime traffic rules.
 
-![Runtime overview](docs/screenshots/01-overview.svg)
+`traffic_rules` and `event_store` are global runtime concerns and therefore
+live at the configuration root. `components` only contains activation and
+component-owned configuration payloads.
 
-### Request Detail
+The [configuration package](proxyscope/application/configuration) defines the
+runtime validation, defaults, and persistence. The machine-readable
+[JSON Schema](schemas/runtime-config.schema.json) describes the canonical file
+format. `components.configurations` reserves a JSON-object payload for each
+component; each component owns the syntax of its own payload. Mockserver
+scenarios belong in `components.configurations.mockserver`, as described by its
+[component schema](proxyscope/components/mockserver/config.schema.json). See the
+[traffic-rule tests](tests/application/traffic_rules/test_traffic_rule_service.py)
+for executable examples. Changes made through services that save configuration
+are persisted when a configuration path is attached.
 
-![Request detail view](docs/screenshots/02-request-detail.svg)
+For example, a mockserver scenario is configured as:
 
-### Policies View
-
-![Policies sidebar](docs/screenshots/03-policies.svg)
-
-Regenerate screenshots:
-
-```bash
-poetry run python scripts/generate_readme_screenshots.py
+```json
+{
+  "components": {
+    "configurations": {
+      "mockserver": {
+        "scenarios": [
+          {
+            "id": "offline",
+            "name": "Offline API",
+            "enabled": false,
+            "responses": [
+              {"id": "health", "method": "GET", "url": "https://api.example.test/health", "status": 503, "body": "offline"}
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
 ```
 
-## Runtime Commands (TUI)
+### Upgrade from version 1
 
-- `help`, `?`
-- `clear`
-- `sites`
-- `loglevel <DEBUG|INFO|WARNING|ERROR>`
-- `filter [show|clear|host|method|status|text] ...`
-- `find <text>`
-- `find clear`
-- `export <json|har> <path>`
-- `session <save|load> <path>`
-- `mitm [show|on|off|certs-dir <path>]`
-- `whitelist [show|add|remove|clear] ...`
-- `cache [show|on|off|toggle]`
-- `config [show|save [path]|reload]`
-- `policy [show|add-editor|add-editor-prefix|remove-editor|clear-editor|add-static|add-static-prefix|set-priority|edit|remove|enable|disable] ...`
-- `quit`, `exit`, `q`
+The rewrite requires `schema_version: 2`. Version 1 and unversioned files fail
+validation before startup and are left intact. Start from the
+[minimal configuration](examples/runtime-config.minimal.json), copy the settings
+you still need, and move legacy `policies` and `policy_shortcuts` to
+`traffic_rules`. Changing the version number alone leaves the legacy fields
+invalid.
 
-## Keyboard Shortcuts (TUI)
-
-- `:`: Open command prompt
-- `Enter`: Open request detail, open selected policy in the editor, or submit the command prompt
-- `Tab` / `Shift+Tab`: Cycle focus through panes in the current view
-- `Shift+1`: Open Requests view
-- `Shift+2`: Open Sites/Policies view
-- `Shift+S`: Open Sites tab
-- `Shift+P`: Open Policies tab
-- `Shift+B`: Close request detail
-- `Shift+V`: Toggle request detail width between 1/3 and 1/2
-- `Shift+M`: Create an editor policy from the selected request
-- `Shift+R`: Edit and resend the selected request
-- `Shift+T`: Follow the newest request at the top
-- `Shift+A` / `Shift+U`: Add/remove selected site to/from whitelist
-- `Shift+D` / `Shift+E`: Disable/enable selected policy
-- `Shift+I`: Open selected policy in external editor
-- `Shift+X`: Remove selected policy
-
-## Static Configuration (`runtime-config.json`)
-
-The file can be loaded at startup via `--config`.  
-If a `config_path` is attached, many runtime changes are automatically persisted to this file.
-
-Example:
+For example, this version 1 static response shortcut:
 
 ```json
 {
   "schema_version": 1,
-  "settings": {
-    "log_level": "INFO",
-    "log_whitelist": ["api.example.com", "service.internal"],
-    "cache_invalidation_enabled": true,
-    "mitm_enabled": true,
-    "mitm_certs_dir": "certs"
-  },
+  "settings": {},
   "policy_shortcuts": [
     {
-      "name": "health-static",
-      "match": "GET https://service.internal/health",
-      "priority": 20,
-      "respond": {
-        "status": 200,
-        "headers": {
-          "Cache-Control": "no-store"
-        },
-        "json": {
-          "status": "ok",
-          "source": "proxyscope"
-        }
-      }
-    },
-    {
-      "name": "edit-login-response",
-      "match": "POST https://api.example.com/v1/login*",
-      "priority": 10,
-      "action": "open_editor"
+      "name": "local-health",
+      "match": "GET http://api.example.test/health",
+      "respond": {"status": 204}
     }
   ]
 }
 ```
 
-`policy_shortcuts` is intended for demos and replay setups. A trailing `*`
-creates a prefix match. Static responses support `respond.body` or
-`respond.json`. When the config is saved, shortcuts are converted to the
-canonical typed `policies` format.
+becomes this version 2 traffic rule:
 
-Files without `schema_version` use the previous format and are migrated
-automatically when next saved.
-
-Start with file:
-
-```bash
-poetry run proxyscope --config ./runtime-config.json
+```json
+{
+  "schema_version": 2,
+  "settings": {},
+  "traffic_rules": [
+    {
+      "id": "local-health",
+      "phase": "respond",
+      "match": {"methods": ["GET"], "url": "http://api.example.test/health"},
+      "action": {"type": "respond", "status": 204, "reason": "No Content"}
+    }
+  ]
+}
 ```
 
-## MITM / Certificates
+Save the new configuration to a separate file and pass it to
+`proxyscope --config`.
 
-On startup, proxyscope automatically creates missing CA files under `<mitm_certs_dir>/ca`.  
-For HTTPS interception, the root certificate `<mitm_certs_dir>/ca/mitm-ca.crt` must be trusted by your client/browser.
+## HTTPS Interception
 
-## Tests
+For TLS interception, the client must trust the generated root certificate at
+`<mitm_certs_dir>/ca/mitm-ca.crt`. Certificate material is created when MITM is
+initialized. Use `--mitm off` to run HTTPS tunnels without interception.
+
+## Architecture
+
+See [Architecture](docs/architecture/README.md) for module responsibilities,
+dependency boundaries, request processing, and component integration.
+
+## Development Checks
+
+The test suite contains both unittest-style and pytest-style tests; use pytest
+to run the complete suite. It is included in the Poetry development dependencies.
 
 ```bash
-poetry run python -m unittest discover -s tests -p "test_*.py" -v
-```
-
-## Architecture And Quality Checks
-
-The current architecture, module boundaries, and refactoring roadmap are
-documented under [`docs/architecture/`](docs/architecture/README.md).
-
-Run the local quality gates:
-
-```bash
-poetry check
-poetry run ruff format --check proxyscope tests scripts
+poetry run python -m pytest tests
 poetry run ruff check proxyscope tests scripts
 poetry run pyright
-poetry run coverage run -m unittest discover -s tests -p "test_*.py"
-poetry run coverage report
-poetry build
 ```
+
+CI measures both statements and branches. The combined coverage and the separate
+branch coverage must each reach 81%. Branch coverage checks decision outcomes;
+it does not establish full condition coverage or MC/DC for compound expressions.
+The tests include independent cases for compound conditions in request filters,
+configuration validation, and response editing.
+
+```bash
+poetry run coverage run -m pytest tests -q
+poetry run coverage report
+poetry run coverage json -o coverage.json
+poetry run python scripts/check_branch_coverage.py coverage.json
+poetry run coverage html
+```
+
+The HTML report is written to `htmlcov/index.html`.
+
+Architecture boundaries are checked in
+[tests/architecture](tests/architecture). The
+[CI workflow](.github/workflows/ci.yml) defines the automation currently in use.
 
 ## License
 
