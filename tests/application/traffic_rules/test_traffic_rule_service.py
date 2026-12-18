@@ -161,7 +161,7 @@ def test_traffic_rule_config_roundtrip() -> None:
 def test_runtime_schema_accepts_open_editor_only_as_traffic_action() -> None:
     schema = json.loads((Path(__file__).parents[3] / "schemas" / "runtime-config.schema.json").read_text())
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "settings": {},
         "traffic_rules": [serialize_rule(_rule("editor", RulePhase.RESPONSE, OpenEditorAction()))],
     }

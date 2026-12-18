@@ -1,9 +1,18 @@
 import asyncio
+import json
 import logging
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from textual.widgets import Button, DataTable, Input, Static
+
+from proxyscope.adapters.journal import JournalAdapter, TrafficInspectorAdapter
+from proxyscope.adapters.sessions.json_export import export_entries, load_entries_from_json
+from proxyscope.application.journal import RequestJournal
+from proxyscope.application.requests.service import RequestApplicationService
+from proxyscope.application.sessions import SessionApplicationService
 from proxyscope.components.tui.app import (
     DETAIL_BODY_PREVIEW_BYTES,
     MAX_LOG_ENTRIES,
@@ -21,6 +30,75 @@ from proxyscope.components.tui.component import TuiComponent
 from proxyscope.contracts.components import ComponentContext
 from proxyscope.contracts.events import ExchangeCompleted, RuntimeStateSnapshot
 from proxyscope.contracts.ports import CapturedExchange, CapturedResponse
+from tests.support.exchanges import recorded_exchange
+
+
+def test_traffic_filters_export_and_live_focus(tmp_path: Path) -> None:
+    journal = RequestJournal()
+    exchanges = (
+        recorded_exchange(path="/items"),
+        recorded_exchange(path="/items", host="other.test"),
+        recorded_exchange(path="/items", method="POST"),
+        recorded_exchange(path="/items", status=404),
+        recorded_exchange(path="/other"),
+    )
+    journal.replace_entries([replace(entry, request_id=index) for index, entry in enumerate(exchanges, 1)])
+    requests = RequestApplicationService(journal)
+    sessions = SessionApplicationService(journal, export_entries=export_entries, load_entries=load_entries_from_json)
+    app = ProxyscopeTui(JournalAdapter(journal), traffic_inspector=TrafficInspectorAdapter(requests, sessions))
+
+    async def exercise() -> None:
+        async with app.run_test(size=(100, 30)) as pilot:
+            for name, value in (("host", "API.TEST"), ("method", "get"), ("status", "200"), ("text", "/items")):
+                app.query_one(f"#filter-{name}", Input).value = value
+            await pilot.pause(0.3)
+            table = app.query_one("#requests", DataTable)
+            feedback = app.query_one("#traffic-feedback", Static)
+            assert table.row_count == 1
+            assert len(requests.list_entries()) == len(exchanges)
+
+            destination = app.query_one("#export-path", Input)
+            export_json = app.query_one("#export-json", Button)
+            await pilot.click("#export-json")
+            assert "Enter a file path" in str(feedback.render())
+            destination.value = str(tmp_path / "filtered.json")
+            export_json.press()
+            await pilot.pause()
+            payload = json.loads((tmp_path / "filtered.json").read_text())
+            assert [entry["request_id"] for entry in payload["entries"]] == [1]
+            assert "filtered.json" in str(feedback.render())
+
+            destination.value = str(tmp_path / "filtered.har")
+            await pilot.click("#export-har")
+            payload = json.loads((tmp_path / "filtered.har").read_text())
+            assert [entry["request"]["url"] for entry in payload["log"]["entries"]] == ["http://api.test/items"]
+
+            status = app.query_one("#filter-status", Input)
+            status.value = "bad"
+            destination.value = str(tmp_path / "invalid.json")
+            export_json.press()
+            await pilot.pause()
+            assert "three-digit HTTP status" in str(feedback.render())
+            assert not (tmp_path / "invalid.json").exists()
+            status.value = "200"
+            await pilot.pause()
+            destination.value = str(tmp_path)
+            export_json.press()
+            await pilot.pause()
+            assert "Export failed:" in str(feedback.render())
+
+            search = app.query_one("#filter-text", Input)
+            search.focus()
+            current = journal.list_entries()
+            journal.replace_entries([*current, replace(exchanges[0], request_id=6)])
+            app.handle_event(ExchangeCompleted(request_id=6, duration_ms=1))
+            await pilot.pause(0.3)
+            assert app.focused is search
+            assert table.row_count == 2
+            assert str(table.get_cell_at(table.cursor_coordinate)) == "1"
+            assert "DETAIL #1" in str(app.query_one("#detail-title", Static).render())
+
+    asyncio.run(exercise())
 
 
 class StaticJournal:
@@ -53,7 +131,7 @@ class MutableJournal:
 
 
 class InMemoryConfigurationEditor:
-    def __init__(self, content: str = '{"schema_version": 1}\n') -> None:
+    def __init__(self, content: str = '{"schema_version": 2}\n') -> None:
         self.content = content
         self.saved: list[str] = []
 
@@ -197,11 +275,11 @@ class TestTuiComponent(unittest.TestCase):
     ) -> None:
         async with app.run_test():
             editor = app.query_one("#configuration-editor")
-            editor.load_text('{"schema_version": 1, "settings": {}}\n')
+            editor.load_text('{"schema_version": 2, "settings": {}}\n')
             app.action_save_configuration()
             status = str(app.query_one("#configuration-status").render())
 
-        self.assertEqual(configuration_editor.saved, ['{"schema_version": 1, "settings": {}}\n'])
+        self.assertEqual(configuration_editor.saved, ['{"schema_version": 2, "settings": {}}\n'])
         self.assertEqual(
             status,
             "Saved config.json. Runtime settings reloaded; startup-only changes require restart.",

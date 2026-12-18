@@ -4,7 +4,7 @@ from proxyscope.application.configuration.component_settings import ComponentSet
 from proxyscope.application.configuration.models import ConfigDocument, EventStoreSettings, RuntimeSettings
 from proxyscope.application.traffic_rules import parse_rule
 
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 
 
 class ConfigValidationError(ValueError):
@@ -14,13 +14,15 @@ class ConfigValidationError(ValueError):
 def parse_config_payload(payload: object) -> ConfigDocument:
     if not isinstance(payload, dict):
         raise ConfigValidationError("Config root must be a JSON object.")
+    version = payload.get("schema_version")
+    if version != CURRENT_SCHEMA_VERSION:
+        raise ConfigValidationError(
+            f"Unsupported schema_version {version!r}; expected {CURRENT_SCHEMA_VERSION}. "
+            "See 'Upgrade from version 1' in the README to create a new configuration file."
+        )
     _reject_unknown_fields(
         payload, {"schema_version", "settings", "event_store", "traffic_rules", "components"}, "config"
     )
-    if payload.get("schema_version") != CURRENT_SCHEMA_VERSION:
-        raise ConfigValidationError(
-            f"Unsupported schema_version {payload.get('schema_version')!r}; expected {CURRENT_SCHEMA_VERSION}."
-        )
     return ConfigDocument(
         settings=_parse_settings(payload.get("settings")),
         event_store=_parse_event_store(payload.get("event_store", {}), "event_store"),

@@ -14,7 +14,7 @@ from proxyscope.bootstrap.composition import create_runtime_object_graph
 
 def test_mockserver_configuration_serves_response_through_proxy() -> None:
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "settings": {"mitm_enabled": False},
         "components": {
             "enabled": ["core", "mockserver"],
@@ -85,7 +85,7 @@ def test_mockserver_configuration_serves_response_through_proxy() -> None:
 @pytest.mark.skipif(shutil.which("curl") is None, reason="curl is required for this end-to-end test")
 def test_mockserver_configuration_serves_response_to_curl_proxy_client() -> None:
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "settings": {"mitm_enabled": False},
         "components": {
             "enabled": ["core", "mockserver"],
@@ -157,7 +157,7 @@ def test_mockserver_configuration_serves_response_to_curl_proxy_client() -> None
 @pytest.mark.skipif(shutil.which("curl") is None, reason="curl is required for this end-to-end test")
 def test_mockserver_configuration_serves_https_response_to_curl_proxy_client() -> None:
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "settings": {"mitm_enabled": True},
         "components": {
             "enabled": ["core", "mockserver"],

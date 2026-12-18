@@ -56,6 +56,26 @@ TabPane {
     background: #101315;
 }
 
+.traffic-controls {
+    height: auto;
+}
+
+.traffic-controls Input {
+    width: 1fr;
+    min-width: 8;
+}
+
+#filter-text {
+    width: 2fr;
+}
+
+#traffic-feedback {
+    height: auto;
+    min-height: 1;
+    color: #d9a94f;
+    padding: 0 1;
+}
+
 #traffic-view {
     height: 1fr;
     margin: 0;

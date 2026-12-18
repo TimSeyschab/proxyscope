@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,19 @@ from proxyscope.components.mockserver.configuration import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_readme_version_two_configurations_match_the_runtime_schema() -> None:
+    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+    schema = json.loads((PROJECT_ROOT / "schemas" / "runtime-config.schema.json").read_text(encoding="utf-8"))
+    validator = Draft202012Validator(schema)
+    examples = [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", readme, re.S)]
+    current_examples = [example for example in examples if example.get("schema_version") == 2]
+    assert len(current_examples) == 2
+    for example in current_examples:
+        validator.validate(example)
+        document = parse_config_payload(example)
+        assert parse_config_payload(serialize_config_document(document)) == document
 
 
 @pytest.mark.parametrize("variant", ["minimal", "maximal"])

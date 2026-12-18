@@ -193,7 +193,9 @@ class TestMitmTLSInterceptor(unittest.TestCase):
     def test_intercept_raises_timeout_for_upstream_connect_timeout(self) -> None:
         certificate_authority = Mock()
         certificate_authority.issue_host_certificate.return_value = ("cert.pem", "key.pem")
-        interceptor = MitmTLSInterceptor(certificate_authority=certificate_authority, runtime_context=self.runtime_context)
+        interceptor = MitmTLSInterceptor(
+            certificate_authority=certificate_authority, runtime_context=self.runtime_context
+        )
         client = _FakeSocket([])
         client_tls = _FakeSocket([b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"])
         client_ctx = Mock()
@@ -213,7 +215,9 @@ class TestMitmTLSInterceptor(unittest.TestCase):
     def test_intercept_raises_connection_error_for_upstream_connect_failure(self) -> None:
         certificate_authority = Mock()
         certificate_authority.issue_host_certificate.return_value = ("cert.pem", "key.pem")
-        interceptor = MitmTLSInterceptor(certificate_authority=certificate_authority, runtime_context=self.runtime_context)
+        interceptor = MitmTLSInterceptor(
+            certificate_authority=certificate_authority, runtime_context=self.runtime_context
+        )
         client = _FakeSocket([])
         client_tls = _FakeSocket([b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"])
         client_ctx = Mock()
@@ -233,7 +237,9 @@ class TestMitmTLSInterceptor(unittest.TestCase):
     def test_intercept_raises_connection_error_for_upstream_tls_failure(self) -> None:
         certificate_authority = Mock()
         certificate_authority.issue_host_certificate.return_value = ("cert.pem", "key.pem")
-        interceptor = MitmTLSInterceptor(certificate_authority=certificate_authority, runtime_context=self.runtime_context)
+        interceptor = MitmTLSInterceptor(
+            certificate_authority=certificate_authority, runtime_context=self.runtime_context
+        )
         client = _FakeSocket([])
         client_tls = _FakeSocket([b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"])
         upstream_tcp = _FakeSocket([])
@@ -353,4 +359,7 @@ class TestMitmTLSInterceptor(unittest.TestCase):
 
         self.assertTrue(ok)
         connect.assert_not_called()
-        self.assertEqual(client_tls.sent, [b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 7\r\n\r\noffline"])
+        self.assertEqual(
+            client_tls.sent,
+            [b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 7\r\n\r\noffline"],
+        )

@@ -76,7 +76,14 @@ class MitmTLSInterceptor:
                     self.runtime_context.exchange_pipeline.rewrite_request_headers
                 )
                 upstream_tls.sendall(initial_rewriter.feed(raw_request) + initial_rewriter.flush())
-                self._relay(client_tls, upstream_tls, initial_exchange=exchange, timeout_s=timeout_s, target=target, client_ip=client_ip)
+                self._relay(
+                    client_tls,
+                    upstream_tls,
+                    initial_exchange=exchange,
+                    timeout_s=timeout_s,
+                    target=target,
+                    client_ip=client_ip,
+                )
         return True
 
     def _prepare_exchange(
@@ -306,7 +313,9 @@ def _read_http1_request(
         headers[name.strip()] = value.strip()
 
     try:
-        content_length = max(0, int(next((value for name, value in headers.items() if name.lower() == "content-length"), "0")))
+        content_length = max(
+            0, int(next((value for name, value in headers.items() if name.lower() == "content-length"), "0"))
+        )
     except ValueError:
         content_length = 0
     message_end = header_end + 4 + content_length

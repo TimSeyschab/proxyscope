@@ -11,8 +11,8 @@ and optional runtime components.
 - Application services for captured traffic, response editing, replay, and session export.
 - Runtime events with optional persistent history.
 
-Interactive editing and command dispatch require an integrating frontend; the
-CLI does not expose an interactive command prompt.
+The optional terminal UI inspects and exports traffic and edits the attached
+runtime configuration. The CLI starts the proxy and accepts startup options.
 
 ## Install And Run
 
@@ -38,16 +38,24 @@ curl -x http://127.0.0.1:8080 http://example.com/
 
 Stop the CLI with Ctrl+C.
 
-Enable the read-only terminal view in the runtime configuration, then start
+Enable the terminal UI in the runtime configuration, then start
 the proxy normally:
 
 ```bash
 poetry run proxyscope --config ./runtime-config.json
 ```
 
-The TUI is an optional runtime component. Add `tui` to
-`components.enabled` to activate it. It projects captured exchanges from the
-journal and runtime notifications from the event bus.
+Add `tui` to `components.enabled` to activate the TUI. The Traffic tab shows
+the latest 50 matching exchanges and their request and response details. Host,
+method, status and text filters work together. Use **Export JSON** or **Export
+HAR** to write all matching exchanges currently retained in the journal to the
+path entered in the export field.
+
+The other tabs show runtime events, logs, mockserver rules and configuration.
+With a configuration file attached, use the JSON editor and **Ctrl+S** to save
+settings, traffic rules and mock scenarios. Startup-only settings take effect
+after a restart. Replay, session save/load, the old command prompt and shortcuts,
+and dedicated rule and mockserver controls are deferred.
 
 ## Configuration
 
@@ -61,7 +69,7 @@ A minimal configuration is:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "settings": {}
 }
 ```
@@ -70,9 +78,9 @@ Ready-to-run files are available as
 [minimal configuration](examples/runtime-config.minimal.json) and
 [complete configuration](examples/runtime-config.maximal.json).
 
-Only the current configuration format is supported; there is no automatic legacy
-migration. Static responses belong to traffic rules. Mock scenarios define their
-own static responses, which the mockserver projects to runtime traffic rules.
+The supported format is `schema_version: 2`. Static responses belong to traffic
+rules. Mock scenarios define their own static responses, which the mockserver
+projects to runtime traffic rules.
 
 `traffic_rules` and `event_store` are global runtime concerns and therefore
 live at the configuration root. `components` only contains activation and
@@ -111,6 +119,51 @@ For example, a mockserver scenario is configured as:
   }
 }
 ```
+
+### Upgrade from version 1
+
+The rewrite requires `schema_version: 2`. Version 1 and unversioned files fail
+validation before startup and are left intact. Start from the
+[minimal configuration](examples/runtime-config.minimal.json), copy the settings
+you still need, and move legacy `policies` and `policy_shortcuts` to
+`traffic_rules`. Changing the version number alone leaves the legacy fields
+invalid.
+
+For example, this version 1 static response shortcut:
+
+```json
+{
+  "schema_version": 1,
+  "settings": {},
+  "policy_shortcuts": [
+    {
+      "name": "local-health",
+      "match": "GET http://api.example.test/health",
+      "respond": {"status": 204}
+    }
+  ]
+}
+```
+
+becomes this version 2 traffic rule:
+
+```json
+{
+  "schema_version": 2,
+  "settings": {},
+  "traffic_rules": [
+    {
+      "id": "local-health",
+      "phase": "respond",
+      "match": {"methods": ["GET"], "url": "http://api.example.test/health"},
+      "action": {"type": "respond", "status": 204, "reason": "No Content"}
+    }
+  ]
+}
+```
+
+Save the new configuration to a separate file and pass it to
+`proxyscope --config`.
 
 ## HTTPS Interception
 

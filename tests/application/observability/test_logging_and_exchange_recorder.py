@@ -20,6 +20,12 @@ class TestLoggingSetup(unittest.TestCase):
         self.assertIn("%(message)s", kwargs["format"])
         self.assertTrue(kwargs["force"])
 
+    def test_configure_logging_passes_custom_handler(self) -> None:
+        handler = logging.NullHandler()
+        with patch("proxyscope.adapters.observability.logging.logging.basicConfig") as basic_config_mock:
+            configure_logging(handler=handler)
+        self.assertEqual(basic_config_mock.call_args.kwargs["handlers"], [handler])
+
 
 class TestRequestResponseLogging(unittest.TestCase):
     def setUp(self) -> None:

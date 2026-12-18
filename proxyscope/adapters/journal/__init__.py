@@ -1,6 +1,10 @@
 from proxyscope.application.actions import entry_to_url
 from proxyscope.application.journal import LoggedExchange, RequestJournal
+from proxyscope.application.requests.filters import RequestFilter
+from proxyscope.application.requests.service import RequestApplicationService
+from proxyscope.application.sessions import SessionApplicationService
 from proxyscope.contracts.ports import CapturedExchange, CapturedResponse
+from proxyscope.contracts.ports.traffic import TrafficFilter
 
 
 class JournalAdapter:
@@ -13,6 +17,29 @@ class JournalAdapter:
 
     def list_entries(self) -> tuple[CapturedExchange, ...]:
         return tuple(_capture(entry) for entry in self._journal.list_entries())
+
+
+class TrafficInspectorAdapter:
+    def __init__(self, requests: RequestApplicationService, sessions: SessionApplicationService) -> None:
+        self._requests = requests
+        self._sessions = sessions
+
+    def list_entries(self, criteria: TrafficFilter) -> tuple[CapturedExchange, ...]:
+        return tuple(_capture(entry) for entry in self._select(criteria))
+
+    def export(self, criteria: TrafficFilter, *, format_name: str, destination: str) -> str:
+        path = self._sessions.export_snapshot(self._select(criteria), format_name=format_name, destination=destination)
+        return str(path)
+
+    def _select(self, criteria: TrafficFilter) -> list[LoggedExchange]:
+        return self._requests.list_entries(
+            RequestFilter(
+                host=criteria.host.strip().lower() or None,
+                method=criteria.method.strip().upper() or None,
+                status_code=criteria.status_code,
+                text=criteria.text.strip().lower() or None,
+            )
+        )
 
 
 def _capture(entry: LoggedExchange) -> CapturedExchange:
@@ -43,4 +70,4 @@ def _capture(entry: LoggedExchange) -> CapturedExchange:
     )
 
 
-__all__ = ["JournalAdapter"]
+__all__ = ["JournalAdapter", "TrafficInspectorAdapter"]

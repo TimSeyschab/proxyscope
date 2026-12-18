@@ -28,7 +28,7 @@ class SessionApplicationService:
         if not path:
             return "Usage: export <json|har> <path>"
         try:
-            destination = self._export_entries(
+            destination = self.export_snapshot(
                 list(self._request_journal.list_entries()),
                 format_name=format_name,
                 destination=path,
@@ -38,6 +38,9 @@ class SessionApplicationService:
         except OSError as exc:
             return f"Export failed ({exc})."
         return f"Exported {format_name} snapshot to {destination}"
+
+    def export_snapshot(self, entries: list[LoggedExchange], *, format_name: str, destination: str) -> Path:
+        return self._export_entries(entries, format_name=format_name, destination=destination)
 
     def session(self, arguments: list[str]) -> str:
         if len(arguments) < 2:

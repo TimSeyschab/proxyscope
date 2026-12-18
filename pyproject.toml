@@ -34,7 +34,7 @@ proxyscope = "proxyscope.bootstrap.cli:main"
 
 [tool.poetry]
 packages = [{ include = "proxyscope" }]
-include = ["schemas/runtime-config.schema.json", "proxyscope/components/mockserver/config.schema.json"]
+include = [{ path = "schemas/runtime-config.schema.json", format = ["sdist", "wheel"] }]
 
 
 [build-system]

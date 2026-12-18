@@ -7,7 +7,7 @@ from .app import ProxyscopeTui
 
 
 class TuiComponent:
-    """A read-only runtime view backed exclusively by component ports."""
+    """An interactive runtime view backed exclusively by component ports."""
 
     def __init__(self, context: ComponentContext) -> None:
         if context.event_bus is None:
@@ -19,6 +19,7 @@ class TuiComponent:
             context.journal,
             context.configuration_editor,
             on_configuration_saved=self.request_runtime_snapshot,
+            traffic_inspector=context.traffic_inspector,
         )
 
     def contribution(self) -> ComponentContribution:

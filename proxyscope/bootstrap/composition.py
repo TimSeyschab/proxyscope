@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 from proxyscope.adapters.components import CoreCommandsAdapter
 from proxyscope.adapters.event_store import SQLiteEventStore
 from proxyscope.adapters.events import EventBusAdapter
-from proxyscope.adapters.journal import JournalAdapter
+from proxyscope.adapters.journal import JournalAdapter, TrafficInspectorAdapter
 from proxyscope.adapters.mitm.certificates import MitmCertificateError, certificate_authority_for_root, default_ca
 from proxyscope.adapters.mitm.tunnel import MitmTLSInterceptor
 from proxyscope.adapters.proxy.server import ProxyHTTPServer, create_server
@@ -211,6 +211,7 @@ def create_runtime_object_graph(
         event_bus=component_events,
         journal=component_journal,
         configuration_editor=configuration,
+        traffic_inspector=TrafficInspectorAdapter(application_services.requests, application_services.sessions),
     )
     if tui_component is not None:
         component_manager.register(tui_component.contribution())
@@ -238,6 +239,7 @@ def _create_tui_component(
     event_bus: EventBusAdapter,
     journal: JournalAdapter,
     configuration_editor: RuntimeConfigurationService,
+    traffic_inspector: TrafficInspectorAdapter,
 ) -> TuiComponent | None:
     if not enabled:
         return None
@@ -249,6 +251,7 @@ def _create_tui_component(
             event_bus=event_bus,
             journal=journal,
             configuration_editor=configuration_editor,
+            traffic_inspector=traffic_inspector,
         )
     )
 

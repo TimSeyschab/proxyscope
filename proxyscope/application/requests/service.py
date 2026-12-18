@@ -25,8 +25,8 @@ class RequestApplicationService:
     def filter_summary(self) -> str:
         return self._filter.summary()
 
-    def list_entries(self) -> list[LoggedExchange]:
-        return self._filter.select(self.list_all_entries())
+    def list_entries(self, criteria: RequestFilter | None = None) -> list[LoggedExchange]:
+        return (self._filter if criteria is None else criteria).select(self.list_all_entries())
 
     def list_window(self, *, cursor: int, limit: int) -> RequestWindow:
         all_entries = self.list_all_entries()

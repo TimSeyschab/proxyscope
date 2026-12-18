@@ -5,13 +5,19 @@ from collections.abc import Callable, Iterable
 from threading import Lock
 
 from rich.text import Text
+from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import DataTable, Footer, Header, Static, TabbedContent, TabPane, TextArea
+from textual.widgets import Button, DataTable, Footer, Header, Input, Static, TabbedContent, TabPane, TextArea
 
 from proxyscope.contracts.events import RuntimeEvent, RuntimeStateSnapshot
-from proxyscope.contracts.ports import CapturedExchange, ComponentJournal, ConfigurationEditor
+from proxyscope.contracts.ports import (
+    CapturedExchange,
+    ComponentJournal,
+    ConfigurationEditor,
+)
+from proxyscope.contracts.ports.traffic import TrafficFilter, TrafficInspector
 
 MAX_VISIBLE_ITEMS = 50
 MAX_LOG_ENTRIES = 500
@@ -75,7 +81,7 @@ class TuiLogHandler(logging.Handler):
 
 
 class ProxyscopeTui(App[None]):
-    """Live terminal view backed by journal snapshots and runtime events only."""
+    """Live terminal view backed by runtime component ports."""
 
     TITLE = "proxyscope"
     ENABLE_COMMAND_PALETTE = False
@@ -93,9 +99,14 @@ class ProxyscopeTui(App[None]):
         journal: ComponentJournal,
         configuration_editor: ConfigurationEditor | None = None,
         on_configuration_saved: Callable[[], None] | None = None,
+        *,
+        traffic_inspector: TrafficInspector | None = None,
     ) -> None:
         super().__init__()
         self._journal = journal
+        self._traffic_inspector = traffic_inspector
+        self._traffic_filter = TrafficFilter()
+        self._filter_error = False
         self._configuration_editor = configuration_editor
         self._on_configuration_saved = on_configuration_saved
         self._refresh_lock = Lock()
@@ -118,6 +129,17 @@ class ProxyscopeTui(App[None]):
         yield Header(show_clock=True)
         with TabbedContent(initial="traffic"):
             with TabPane("Traffic", id="traffic"):
+                if self._traffic_inspector is not None:
+                    with Horizontal(classes="traffic-controls"):
+                        yield Input(placeholder="Host", id="filter-host", classes="traffic-filter")
+                        yield Input(placeholder="Method", id="filter-method", classes="traffic-filter")
+                        yield Input(placeholder="Status", id="filter-status", classes="traffic-filter")
+                        yield Input(placeholder="Search traffic", id="filter-text", classes="traffic-filter")
+                    with Horizontal(classes="traffic-controls"):
+                        yield Input(placeholder="Export file path", id="export-path")
+                        yield Button("Export JSON", id="export-json", classes="traffic-export")
+                        yield Button("Export HAR", id="export-har", classes="traffic-export")
+                    yield Static(id="traffic-feedback", markup=False)
                 with Horizontal(id="traffic-view"):
                     with Vertical(id="main-pane", classes="pane"):
                         yield Static("TRAFFIC", id="main-title", classes="pane-title")
@@ -151,22 +173,55 @@ class ProxyscopeTui(App[None]):
         table.cursor_type = "row"
         table.zebra_stripes = True
         table.add_columns(*REQUEST_COLUMNS)
-        self._refresh_if_needed()
+        self._refresh()
         table.focus()
         self.set_interval(0.25, self._refresh_if_needed)
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         event.stop()
-        row_key = event.row_key.value
-        if row_key is None:
-            self._selected_request_id = None
-            self._refresh_detail()
+        entries = self._last_entries
+        row = event.cursor_row
+        if entries is not None and row == event.data_table.cursor_row and 0 <= row < len(entries):
+            entry = entries[row]
+            if str(entry.request_id) == event.row_key.value:
+                self._selected_request_id = entry.request_id
+                self._refresh_detail()
+
+    @on(Input.Changed, ".traffic-filter")
+    def update_traffic_filter(self) -> None:
+        status = self.query_one("#filter-status", Input).value.strip()
+        self._filter_error = bool(status) and not (status.isascii() and len(status) == 3 and status.isdecimal())
+        feedback = self.query_one("#traffic-feedback", Static)
+        if self._filter_error:
+            feedback.update("Enter a three-digit HTTP status or clear the field.")
             return
+        self._traffic_filter = TrafficFilter(
+            host=self.query_one("#filter-host", Input).value,
+            method=self.query_one("#filter-method", Input).value,
+            status_code=int(status) if status else None,
+            text=self.query_one("#filter-text", Input).value,
+        )
+        feedback.update("")
+        self._request_refresh()
+
+    @on(Button.Pressed, ".traffic-export")
+    def export_traffic(self, event: Button.Pressed) -> None:
+        if self._traffic_inspector is None or self._filter_error:
+            return
+        feedback = self.query_one("#traffic-feedback", Static)
+        destination = self.query_one("#export-path", Input).value.strip()
+        if not destination:
+            feedback.update("Enter a file path for the export.")
+            return
+        format_name = "json" if event.button.id == "export-json" else "har"
         try:
-            self._selected_request_id = int(row_key)
-        except ValueError:
-            self._selected_request_id = None
-        self._refresh_detail()
+            path = self._traffic_inspector.export(
+                self._traffic_filter, format_name=format_name, destination=destination
+            )
+        except (OSError, ValueError) as exc:
+            feedback.update(f"Export failed: {exc}")
+            return
+        feedback.update(f"Exported {format_name.upper()} to {path}")
 
     def action_show_request(self) -> None:
         self._detail_tab = "request"
@@ -211,6 +266,8 @@ class ProxyscopeTui(App[None]):
             self._refresh_pending = True
 
     def _refresh_if_needed(self) -> None:
+        if not self.is_running:
+            return
         with self._refresh_lock:
             if not self._refresh_pending:
                 return
@@ -221,7 +278,12 @@ class ProxyscopeTui(App[None]):
         with self._refresh_lock:
             settings = dict(self._settings)
             mockserver_configuration = dict(self._mockserver_configuration)
-        entries = _visible_exchanges(self._journal.list_entries())
+        captured = (
+            self._journal.list_entries()
+            if self._traffic_inspector is None
+            else self._traffic_inspector.list_entries(self._traffic_filter)
+        )
+        entries = _visible_exchanges(captured)
         if entries != self._last_entries:
             self._last_entries = entries
             self._refresh_requests(entries)
@@ -247,13 +309,15 @@ class ProxyscopeTui(App[None]):
             selected = entries[0].request_id if entries else None
         self._selected_request_id = selected
         table = self.query_one("#requests", DataTable)
-        table.clear(columns=False)
-        for entry in entries:
-            table.add_row(*_request_row(entry), key=str(entry.request_id))
-        if selected is not None:
-            table.move_cursor(
-                row=next(index for index, entry in enumerate(entries) if entry.request_id == selected), animate=False
-            )
+        with table.prevent(DataTable.RowHighlighted):
+            table.clear(columns=False)
+            for entry in entries:
+                table.add_row(*_request_row(entry), key=str(entry.request_id))
+            if selected is not None:
+                table.move_cursor(
+                    row=next(index for index, entry in enumerate(entries) if entry.request_id == selected),
+                    animate=False,
+                )
         self._refresh_detail()
 
     def _refresh_detail(self) -> None:

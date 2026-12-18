@@ -32,12 +32,12 @@ from proxyscope.application.configuration import ConfigValidationError, parse_co
     ],
 )
 def test_rejects_invalid_configuration_at_field_boundary(section, value, message):
-    payload = {"schema_version": 1, "settings": {}, section: value}
+    payload = {"schema_version": 2, "settings": {}, section: value}
     with pytest.raises(ConfigValidationError, match=message):
         parse_config_payload(payload)
 
 
-@pytest.mark.parametrize("payload", [None, [], "config", {"schema_version": 2, "settings": {}}])
+@pytest.mark.parametrize("payload", [None, [], "config", {"schema_version": 3, "settings": {}}])
 def test_rejects_invalid_root_and_schema_version(payload):
     with pytest.raises(ConfigValidationError):
         parse_config_payload(payload)
@@ -46,7 +46,7 @@ def test_rejects_invalid_root_and_schema_version(payload):
 def test_nested_component_payload_roundtrips_all_json_value_types():
     configuration = {"nested": [{"flag": True, "number": 1.5, "null": None}, "value", 2]}
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "settings": {},
         "components": {
             "enabled": [" CORE ", "core", "mockserver"],

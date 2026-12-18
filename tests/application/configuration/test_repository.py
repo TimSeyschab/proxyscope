@@ -7,6 +7,7 @@ from unittest.mock import patch
 from proxyscope.application.configuration import (
     ConfigDocument,
     ConfigRepository,
+    ConfigValidationError,
     JsonConfigRepository,
     RuntimeConfigurationService,
     RuntimeSettings,
@@ -48,6 +49,21 @@ class TestJsonConfigRepository(unittest.TestCase):
 
             self.assertEqual(path.read_text(encoding="utf-8"), original)
             self.assertEqual(list(path.parent.glob(f".{path.name}.*.tmp")), [])
+
+    def test_rejects_legacy_files_without_changing_them(self) -> None:
+        repository = JsonConfigRepository()
+        legacy_documents = (
+            '{"schema_version": 1, "settings": {}, "policies": []}',
+            '{"settings": {}, "policy_shortcuts": []}',
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "config.json"
+            for legacy in legacy_documents:
+                with self.subTest(legacy=legacy):
+                    path.write_text(legacy, encoding="utf-8")
+                    with self.assertRaisesRegex(ConfigValidationError, "expected 2.*Upgrade from version 1"):
+                        repository.load(path)
+                    self.assertEqual(path.read_text(encoding="utf-8"), legacy)
 
     def test_invalid_json_error_contains_location(self) -> None:
         repository = JsonConfigRepository()

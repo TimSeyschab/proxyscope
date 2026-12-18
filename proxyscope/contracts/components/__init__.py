@@ -7,6 +7,7 @@ from typing import Protocol
 from proxyscope.contracts.commands import CommandDefinition
 from proxyscope.contracts.event_store import EventStore
 from proxyscope.contracts.ports import ComponentEventBus, ComponentJournal, ConfigurationEditor
+from proxyscope.contracts.ports.traffic import TrafficInspector
 from proxyscope.contracts.shortcuts import ShortcutDefinition
 
 CORE_COMPONENT_ID = "core"
@@ -49,6 +50,7 @@ class ComponentContext:
     event_store: EventStore | None = None
     component_manager: ComponentController | None = None
     settings: Mapping[str, object] = field(default_factory=dict)
+    traffic_inspector: TrafficInspector | None = None
 
 
 def normalize_component_id(component_id: str) -> str:

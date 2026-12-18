@@ -199,7 +199,7 @@ class TestProxyApplicationLifecycle(unittest.TestCase):
                 server_factory=lambda *_args, **_kwargs: _FakeServer(),  # type: ignore[arg-type]
             )
             edited = {
-                "schema_version": 1,
+                "schema_version": 2,
                 "settings": {},
                 "components": {
                     "enabled": ["core"],

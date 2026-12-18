@@ -1,5 +1,6 @@
 from argparse import ArgumentParser
 
+from proxyscope.application.configuration import ConfigValidationError
 from proxyscope.bootstrap.lifecycle import ApplicationOptions, ProxyApplication
 
 
@@ -14,7 +15,8 @@ def _build_parser() -> ArgumentParser:
 
 
 def main() -> None:
-    args = _build_parser().parse_args()
+    parser = _build_parser()
+    args = parser.parse_args()
     options = ApplicationOptions(
         host=args.host,
         port=args.port,
@@ -22,8 +24,11 @@ def main() -> None:
         mitm_enabled=None if args.mitm is None else args.mitm == "on",
         certs_dir=args.certs_dir,
     )
-    with ProxyApplication(options) as application:
-        application.run()
+    try:
+        with ProxyApplication(options) as application:
+            application.run()
+    except ConfigValidationError as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":
