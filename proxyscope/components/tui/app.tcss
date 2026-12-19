@@ -133,11 +133,18 @@ TabPane {
     padding: 0 1;
 }
 
-#events,
-#logs,
-#mockserver-rules-content {
+.reading-pane {
     height: 1fr;
-    overflow: auto auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.reading-pane:focus {
+    border: round #d9a94f;
+}
+
+.reading-pane > Static {
+    height: auto;
 }
 
 #configuration-editor {

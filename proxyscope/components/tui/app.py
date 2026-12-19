@@ -11,6 +11,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, DataTable, Footer, Header, Input, Static, TabbedContent, TabPane, TextArea
 
+from proxyscope.components.tui.widgets.reader import ReadingPane
 from proxyscope.contracts.events import RuntimeEvent, RuntimeStateSnapshot
 from proxyscope.contracts.ports import (
     CapturedExchange,
@@ -151,11 +152,11 @@ class ProxyscopeTui(App[None]):
                         with VerticalScroll(id="detail-scroll"):
                             yield Static(id="detail-body")
             with TabPane("Events", id="events-view"):
-                yield Static(id="events", classes="pane")
+                yield ReadingPane("events")
             with TabPane("Logs", id="logs-view"):
-                yield Static(id="logs", classes="pane")
+                yield ReadingPane("logs")
             with TabPane("Mockserver Rules", id="mockserver-rules"):
-                yield Static(id="mockserver-rules-content", classes="pane")
+                yield ReadingPane("mockserver-rules-content")
             with TabPane("Configuration", id="configuration"):
                 yield TextArea.code_editor(
                     self._configuration_json,
@@ -295,16 +296,14 @@ class ProxyscopeTui(App[None]):
         events = _visible_events(self._event_buffer.entries())
         if events != self._last_events:
             self._last_events = events
-            self.query_one("#events", Static).update(Text(_render_events(events)))
+            self.query_one("#events-scroll", ReadingPane).update_text(_render_events(events))
         logs = self._log_buffer.entries()
         if logs != self._last_logs:
             self._last_logs = logs
-            self.query_one("#logs", Static).update(Text(_render_logs(logs)))
-        self.query_one("#mockserver-rules-content", Static).update(
-            Text(
-                _render_mockserver_rules(
-                    mockserver_configuration, active=mockserver_active, configured=mockserver_configured
-                )
+            self.query_one("#logs-scroll", ReadingPane).update_text(_render_logs(logs))
+        self.query_one("#mockserver-rules-content-scroll", ReadingPane).update_text(
+            _render_mockserver_rules(
+                mockserver_configuration, active=mockserver_active, configured=mockserver_configured
             )
         )
         self.query_one("#status-line", Static).update(_render_status(entries, events))
