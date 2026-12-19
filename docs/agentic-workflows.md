@@ -17,6 +17,8 @@ subscription is required.
 5. Run the triage workflow manually on the default branch to assess the existing
    backlog. It evaluates up to three issues per run, and also runs daily and on
    new or updated issues. Monitor Actions runs, reports, and cost.
+   Optionally set `GH_AW_MODEL_AGENT_CODEX` and `GH_AW_MODEL_DETECTION_CODEX`
+   as repository Actions variables to models accessible to your API project.
 
 ## Ticket lifecycle
 
@@ -39,10 +41,21 @@ subscription is required.
   before manually retrying. Changing status/label during a running job is not
   an atomic cancellation; cancel the Actions run if authorization is withdrawn.
 
-Native GitHub issue statuses are a preview API; the workflow deliberately
-fails closed if the status metadata is unavailable. No Project board or
-Projects token is needed. Changes in status during the triage run are
-rechecked by the agent, but safe-output checks are not atomic.
+Native GitHub issue statuses are a preview API. Both workflows select issues
+through a read-only REST job using API version `2026-03-10`, not the MCP
+issue tools (which may omit planning status). Missing status is never treated
+as eligible. No Project board or Projects token is needed. The selection job
+excludes bot-authored issues and issues labeled `agentic-workflows`. Scheduled
+triage skips issues with an existing bot assessment; issue edit/reopen events
+can trigger reassessment. No candidate means Codex is skipped.
+
+Safe outputs require a successful agent run and successful threat detection.
+Before publication, a separate REST check confirms the selected issues are
+still eligible and validates the requested comment/status targets and coding
+PR link against the selected issue numbers. This is a conservative batch gate:
+if one selected triage issue is no longer eligible, publication is blocked.
+This check is not atomic with the subsequent API writes; cancel running jobs
+when revoking authorization.
 
 The coding agent may propose changes throughout `proxyscope/`, `tests/`,
 `docs/`, `examples/`, `schemas/` and `README.md`. This allows fixes spanning
