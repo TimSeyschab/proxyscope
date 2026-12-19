@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from textual.widgets import Button, DataTable, Input, Static, TextArea
 
 from proxyscope.adapters.journal import JournalAdapter, TrafficInspectorAdapter
@@ -28,6 +29,7 @@ from proxyscope.components.tui.app import (
     _visible_exchanges,
 )
 from proxyscope.components.tui.component import TuiComponent
+from proxyscope.components.tui.widgets.reader import ReadingPane
 from proxyscope.contracts.components import ComponentContext
 from proxyscope.contracts.events import ExchangeCompleted, RuntimeStateSnapshot
 from proxyscope.contracts.ports import CapturedExchange, CapturedResponse
@@ -517,3 +519,135 @@ class TestTuiComponent(unittest.TestCase):
 
             await pilot.press("r")
             self.assertIn("GET /one HTTP/1.1", str(app.query_one("#detail-body").render()))
+
+
+def _reader_visible_text(app: ProxyscopeTui, reader: ReadingPane) -> str:
+    region = reader.scrollable_content_region
+    return "\n".join(
+        strip.crop(region.x, region.right).text
+        for strip in app.screen._compositor.render_strips()[region.y : region.bottom]
+    )
+
+
+@pytest.mark.parametrize(
+    ("tab", "content"),
+    [("events-view", "events"), ("logs-view", "logs"), ("mockserver-rules", "mockserver-rules-content")],
+)
+def test_keyboard_readers_reach_wrapped_entries_and_keep_position(tab: str, content: str) -> None:
+    from textual.widgets import TabbedContent
+
+    app = ProxyscopeTui(StaticJournal())
+    app.animation_level = "none"
+    for index in range(55):
+        app.handle_event(ExchangeCompleted(request_id=index, duration_ms=1, component_id="wrapped-" * 15))
+        app._log_buffer.append(f"log-{index:03d} " + "wrapped " * 20)
+    app.update_runtime_snapshot(
+        RuntimeStateSnapshot(
+            correlation_id="keyboard",
+            settings={},
+            mockserver_configuration={
+                "scenarios": [
+                    {
+                        "id": "scenario",
+                        "enabled": True,
+                        "responses": [
+                            {
+                                "id": f"rule-{index:03d}",
+                                "url": "http://example.test/" + "wrapped/" * 12,
+                                "body": f"body-{index:03d}",
+                            }
+                            for index in range(35)
+                        ],
+                    }
+                ]
+            },
+        )
+    )
+
+    async def exercise() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause(0.3)
+            app.query_one(TabbedContent).active = tab
+            await pilot.pause()
+            navigation = app.query_one("ContentTabs")
+            navigation.focus()
+            await pilot.press("tab")
+            reader = app.query_one(f"#{content}-scroll", ReadingPane)
+            assert app.focused is reader
+            assert reader.styles.border.top[1] != app.query_one("#main-pane").styles.border.top[1]
+
+            def visible() -> str:
+                return _reader_visible_text(app, reader)
+
+            first = {"events": "request=54", "logs": "log-000", "mockserver-rules-content": "Mockserver Rules"}[content]
+            last = {"events": "request=5", "logs": "log-054", "mockserver-rules-content": "body-034"}[content]
+            await pilot.press("home")
+            await pilot.pause()
+            assert first in visible()
+            await pilot.press("down")
+            await pilot.pause()
+            assert reader.scroll_y > 0
+            await pilot.press("up", "pagedown")
+            await pilot.pause()
+            assert reader.scroll_y > 1
+            await pilot.press("pageup", "end")
+            await pilot.pause()
+            assert reader.scroll_y == reader.max_scroll_y > 0
+            assert last in visible()
+            await pilot.press("home", "pagedown")
+            await pilot.pause()
+            before = visible()
+            offset = reader.scroll_y
+            app._refresh()
+            await pilot.pause()
+            assert reader.scroll_y == offset
+            assert visible() == before
+            app.handle_event(ExchangeCompleted(request_id=55, duration_ms=1, component_id="wrapped-" * 15))
+            app._log_buffer.append("new log entry")
+            app._refresh()
+            await pilot.pause()
+            assert visible() == before
+            assert app.focused is reader
+            await pilot.press("escape")
+            assert app.focused is navigation
+            await pilot.press("tab", "shift+tab")
+            assert app.focused is navigation
+            await pilot.press("tab", "tab")
+            assert app.focused is navigation
+
+    asyncio.run(exercise())
+
+
+def test_reader_anchors_retained_wrapped_history_and_clamps_eviction() -> None:
+    app = ProxyscopeTui(StaticJournal())
+    app.animation_level = "none"
+
+    async def exercise() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            from textual.widgets import TabbedContent
+
+            await pilot.pause(0.3)
+            app.query_one(TabbedContent).active = "logs-view"
+            await pilot.pause(0.3)
+            reader = app.query_one("#logs-scroll", ReadingPane)
+            lines = [f"entry-{index:03d} " + "wrapped " * 20 for index in range(50)]
+            reader.update_text("\n".join(lines))
+            await pilot.pause()
+            reader.focus()
+            await pilot.press("pagedown")
+            await pilot.pause()
+            offset = reader.scroll_y
+            before = _reader_visible_text(app, reader)
+            reader.update_text("new entry\n" + "\n".join(lines))
+            await pilot.pause()
+            assert reader.scroll_y == offset + 1
+            assert _reader_visible_text(app, reader) == before
+            reader.update_text("\n".join(lines[2:]) + "\nappended")
+            await pilot.pause()
+            assert reader.scroll_y < offset
+            assert _reader_visible_text(app, reader) == before
+            reader.update_text("only retained entry")
+            await pilot.pause()
+            assert reader.scroll_y == reader.max_scroll_y == 0
+
+    asyncio.run(exercise())
