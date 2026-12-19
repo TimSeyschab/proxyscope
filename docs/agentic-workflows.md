@@ -50,6 +50,18 @@ Safety-sensitive proxy behavior remains a human-only area. Existing CI is
 unchanged. Agent reports are advisory; the reviewer remains responsible
 for validating changes and CI results.
 
+## Dependency caching
+
+CI and the Coding Agent use separate exact-key Poetry package-download caches.
+The keys include OS, architecture, Python, Poetry, and the dependency manifests.
+Poetry 2.3.2 matches the version that generated poetry.lock. The cache paths
+contain package artifacts/metadata only; virtual environments are not cached.
+CI only publishes a cache on pushes to develop/main, before tests. The coding
+workflow warms and saves its isolated cache on develop before Codex starts, then
+reuses downloads inside the sandbox. It does not publish agent-modified files
+back into that cache. Both flows still execute poetry install on every run.
+Triage and label initialization do not install project dependencies.
+
 ## Maintenance
 
 Install the gh-aw CLI version used for compilation:

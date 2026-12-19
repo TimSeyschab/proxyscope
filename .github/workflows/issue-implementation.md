@@ -29,7 +29,7 @@ jobs:
   pre-activation:
     outputs:
       issue_number: ${{ steps.candidate.outputs.issue_number }}
-if: needs.pre_activation.outputs.issue_number != ''
+if: github.ref == 'refs/heads/develop' && needs.pre_activation.outputs.issue_number != ''
 concurrency:
   group: proxyscope-ai-implementation
   cancel-in-progress: false
@@ -41,8 +41,32 @@ permissions:
 runtimes:
   python:
     version: "3.13"
+env:
+  POETRY_CACHE_DIR: /tmp/gh-aw/poetry-cache
 network:
   allowed: [defaults, python, node]
+steps:
+  - name: Restore isolated agent dependency cache
+    id: agent-poetry-cache
+    uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+    with:
+      path: |
+        /tmp/gh-aw/poetry-cache/cache
+        /tmp/gh-aw/poetry-cache/artifacts
+      key: agent-poetry-v1-${{ runner.os }}-${{ runner.arch }}-3.13-2.3.2-${{ hashFiles('poetry.lock', 'pyproject.toml') }}
+  - name: Warm Poetry package cache before the agent
+    if: steps.agent-poetry-cache.outputs.cache-hit != 'true'
+    run: |
+      python -m pip install poetry==2.3.2
+      poetry install --no-root --no-interaction
+  - name: Save isolated agent dependency cache before the agent
+    if: steps.agent-poetry-cache.outputs.cache-hit != 'true'
+    uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+    with:
+      path: |
+        /tmp/gh-aw/poetry-cache/cache
+        /tmp/gh-aw/poetry-cache/artifacts
+      key: ${{ steps.agent-poetry-cache.outputs.cache-primary-key }}
 tools:
   github:
     toolsets: [issues, pull_requests, repos]
@@ -77,8 +101,10 @@ credential handling, traffic privacy, core network security, CI, dependencies
 or build configuration. If in doubt, explain the blocker on the issue and stop.
 Do not implement umbrella tickets, ambiguous requirements or security issues.
 
-Use Python 3.13 and Poetry 2.x; if Poetry is absent, install with
-python -m pip install "poetry>=2,<3", then run poetry install.
+Use Python 3.13 and Poetry 2.3.2; if Poetry is absent or outdated, install
+with python -m pip install poetry==2.3.2. Set POETRY_CACHE_DIR to
+/tmp/gh-aw/poetry-cache to reuse the restored package downloads; run poetry install
+--no-interaction inside the sandbox. Never write back the agent's cache to CI.
 Implement the smallest change and add regression tests. Run the checks in
 AGENTS.md and do not weaken safety checks, tests or coverage. If any required
 check fails, do not create a PR; report the actual failure on the selected issue.
