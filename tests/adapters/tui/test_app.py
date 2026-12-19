@@ -5,8 +5,9 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
-from textual.widgets import Button, DataTable, Input, Static
+from textual.widgets import Button, DataTable, Input, Static, TextArea
 
 from proxyscope.adapters.journal import JournalAdapter, TrafficInspectorAdapter
 from proxyscope.adapters.sessions.json_export import export_entries, load_entries_from_json
@@ -146,6 +147,37 @@ class InMemoryConfigurationEditor:
 class _RejectingConfigurationEditor(InMemoryConfigurationEditor):
     def save_json(self, content: str) -> str:
         raise ValueError("settings.log_level has unsupported value: INVALID")
+
+
+def test_configuration_write_failure_preserves_edits_and_allows_retry() -> None:
+    configuration_editor = InMemoryConfigurationEditor()
+    saved_callbacks: list[None] = []
+    app = ProxyscopeTui(
+        StaticJournal(), configuration_editor, on_configuration_saved=lambda: saved_callbacks.append(None)
+    )
+    content = '{"schema_version": 2, "settings": {"log_level": "DEBUG"}}\n'
+
+    async def exercise() -> None:
+        async with app.run_test() as pilot:
+            editor = app.query_one("#configuration-editor", TextArea)
+            editor.load_text(content)
+            with patch.object(
+                configuration_editor, "save_json", side_effect=PermissionError("Permission denied: config.json")
+            ):
+                await pilot.press("ctrl+s")
+                assert "Not saved: Permission denied: config.json" in str(
+                    app.query_one("#configuration-status", Static).render()
+                )
+                assert editor.text == content
+                assert configuration_editor.saved == []
+                assert saved_callbacks == []
+
+            await pilot.press("ctrl+s")
+            assert configuration_editor.saved == [content]
+            assert saved_callbacks == [None]
+            assert "Saved config.json" in str(app.query_one("#configuration-status", Static).render())
+
+    asyncio.run(exercise())
 
 
 class TestTuiComponent(unittest.TestCase):

@@ -237,7 +237,7 @@ class ProxyscopeTui(App[None]):
         editor = self.query_one("#configuration-editor", TextArea)
         try:
             saved_path = self._configuration_editor.save_json(editor.text)
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             self.query_one("#configuration-status", Static).update(f"Not saved: {exc}")
             return
         editor.load_text(self._configuration_editor.load_json())
