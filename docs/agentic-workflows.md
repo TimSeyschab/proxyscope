@@ -1,0 +1,63 @@
+# AI issue automation
+
+These GitHub Agentic Workflows use Codex via the OpenAI API; no Copilot
+subscription is required.
+
+## Enable
+
+1. Review and merge the workflow PR into `develop`.
+2. Set repository Actions secret `OPENAI_API_KEY` (or `CODEX_API_KEY`).
+   API billing is separate from ChatGPT. Set a project budget and monitor usage.
+3. Allow GitHub Actions to create pull requests in Settings → Actions → General.
+   Keep approvals and branch protection enabled. The generated PR may require
+   approval to run CI if GitHub's token recursion protection applies.
+4. The Initialize agent label workflow creates `ai-agent` on merge. If needed,
+   run that workflow manually from `develop`, or run:
+   `gh label create ai-agent --color 7057ff --description "Maintainer authorizes AI coding on a Todo issue"`.
+5. Run the triage workflow manually on the default branch to assess the existing
+   backlog. It evaluates up to three issues per run, and also runs daily and on
+   new or updated issues. Monitor Actions runs, reports, and cost.
+
+## Ticket lifecycle
+
+- **Backlog:** triage evaluates completeness, priority, risks and complexity.
+  It posts an assessment; only actionable issues move to **Todo**.
+- **Todo:** a maintainer may add `ai-agent` to opt in to coding. It is separate
+  from status and never added by triage. The previous
+  `ready-for-implementation` label is not used or modified.
+- A coding run checks the current native issue status, opt-in label, open state,
+  and absence of human assignees before invoking Codex. Only one candidate is
+  selected per run. It reacts to status changes and label additions and polls
+  every six hours as a fallback (including changes made by GITHUB_TOKEN).
+- **In progress:** the linked draft PR moves the issue automatically.
+- **In review:** mark the linked PR ready for review after checking its tests.
+- **Done:** merging the linked PR into the default branch closes the issue.
+  No AI workflow grants itself merge permissions.
+- For an unsuitable or failed task, the agent comments instead of producing
+  a PR. Remove the opt-in label to pause automatic retries; remove it from any
+  completed or deferred task before reopening. Check for related open PRs
+  before manually retrying. Changing status/label during a running job is not
+  an atomic cancellation; cancel the Actions run if authorization is withdrawn.
+
+Native GitHub issue statuses are a preview API; the workflow deliberately
+fails closed if the status metadata is unavailable. No Project board or
+Projects token is needed. Changes in status during the triage run are
+rechecked by the agent, but safe-output checks are not atomic.
+
+The coding agent can propose changes only to selected UI/mock/CLI paths,
+tests, documentation and examples. Protected files are blocked except README.
+Safety-sensitive proxy behavior remains a human-only area. Existing CI is
+unchanged. Agent reports are advisory; the reviewer remains responsible
+for validating changes and CI results.
+
+## Maintenance
+
+Install the gh-aw CLI version used for compilation:
+
+```sh
+gh extension install github/gh-aw@v1.4.8
+gh aw compile
+```
+
+Commit both Markdown sources and generated lock files; never edit a lock file
+by hand. Workflows are separated to avoid giving triage code-write permission.
