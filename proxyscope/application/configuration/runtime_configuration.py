@@ -27,6 +27,7 @@ class RuntimeConfigurationService:
         self._event_store = event_store
         self._traffic_rules = traffic_rules
         self._components = components
+        self._document_validators: list[Callable[[ConfigDocument], object]] = []
         self._document_applied_handlers: list[Callable[[ConfigDocument], None]] = []
 
     @property
@@ -59,6 +60,10 @@ class RuntimeConfigurationService:
     def add_document_applied_handler(self, handler: Callable[[ConfigDocument], None]) -> None:
         """Register a runtime consumer that must reflect a newly applied document."""
         self._document_applied_handlers.append(handler)
+
+    def add_document_validator(self, validator: Callable[[ConfigDocument], object]) -> None:
+        """Register a side-effect-free check to run before persisting an edited document."""
+        self._document_validators.append(validator)
 
     def set_enabled_components(self, component_ids: tuple[str, ...]) -> None:
         self._components = replace(self._components, enabled_components=component_ids)
@@ -104,6 +109,8 @@ class RuntimeConfigurationService:
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}") from exc
         document = parse_config_payload(payload)
+        for validator in tuple(self._document_validators):
+            validator(document)
         self._repository.save(self._path, document)
         self.apply_document(document)
         return str(self._path)
