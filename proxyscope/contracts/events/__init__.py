@@ -131,4 +131,6 @@ class RuntimeStateSnapshot(RuntimeEvent):
     correlation_id: str
     settings: Mapping[str, object]
     mockserver_configuration: Mapping[str, object]
+    mockserver_active: bool = False
+    mockserver_configured: bool = False
     event_type: str = field(init=False, default="runtime_state.snapshot")

@@ -136,10 +136,15 @@ def create_runtime_object_graph(
         event_bus=event_bus,
     )
     command_registry = CommandRegistry()
+
+    def publish_component_status(component_ids: tuple[str, ...]) -> None:
+        configuration.set_enabled_components(component_ids)
+        component_events.publish(RuntimeStateSnapshotRequested())
+
     component_manager = ComponentManager(
         command_registry=command_registry,
         event_bus=component_events,
-        on_status_change=configuration.set_enabled_components,
+        on_status_change=publish_component_status,
     )
     if mitm_enabled is not None:
         settings.set_mitm_enabled(mitm_enabled)
@@ -206,6 +211,8 @@ def create_runtime_object_graph(
         _runtime_state_snapshot_handler(
             settings=settings,
             mockserver=mockserver,
+            component_manager=component_manager,
+            configuration=configuration,
             event_bus=component_events,
         )
     )
@@ -263,6 +270,8 @@ def _runtime_state_snapshot_handler(
     *,
     settings: RuntimeSettingsState,
     mockserver: MockServerService,
+    component_manager: ComponentManager,
+    configuration: RuntimeConfigurationService,
     event_bus: EventBusAdapter,
 ) -> Callable[[RuntimeEvent], None]:
     def handle(event: RuntimeEvent) -> None:
@@ -280,6 +289,8 @@ def _runtime_state_snapshot_handler(
                     "mitm_certs_dir": str(snapshot.mitm_certs_dir),
                 },
                 mockserver_configuration={"scenarios": mockserver.store.serialize()},
+                mockserver_active=component_manager.is_active("mockserver"),
+                mockserver_configured="mockserver" in configuration.create_document().components.enabled_components,
             )
         )
 
