@@ -147,7 +147,7 @@ TabPane {
 }
 
 #configuration-status {
-    height: 1;
+    height: auto;
     color: #a8ada7;
     padding: 0 1;
 }

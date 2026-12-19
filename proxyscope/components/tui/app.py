@@ -121,7 +121,8 @@ class ProxyscopeTui(App[None]):
         self._detail_tab = "request"
         self._settings: dict[str, object] = {}
         self._mockserver_configuration: dict[str, object] = {}
-        self._last_mockserver_configuration: dict[str, object] | None = None
+        self._mockserver_active = False
+        self._mockserver_configured = False
         self._configuration_status = "No configuration file attached." if configuration_editor is None else ""
         self._configuration_json = "" if configuration_editor is None else configuration_editor.load_json()
 
@@ -244,7 +245,7 @@ class ProxyscopeTui(App[None]):
         if self._on_configuration_saved is not None:
             self._on_configuration_saved()
         self.query_one("#configuration-status", Static).update(
-            f"Saved {saved_path}. Runtime settings reloaded; startup-only changes require restart."
+            f"Restart required for startup-only changes.\nSaved {saved_path}. Runtime settings reloaded."
         )
 
     def handle_event(self, event: RuntimeEvent) -> None:
@@ -259,6 +260,8 @@ class ProxyscopeTui(App[None]):
         with self._refresh_lock:
             self._settings = dict(snapshot.settings)
             self._mockserver_configuration = dict(snapshot.mockserver_configuration)
+            self._mockserver_active = snapshot.mockserver_active
+            self._mockserver_configured = snapshot.mockserver_configured
             self._refresh_pending = True
 
     def _request_refresh(self) -> None:
@@ -278,6 +281,8 @@ class ProxyscopeTui(App[None]):
         with self._refresh_lock:
             settings = dict(self._settings)
             mockserver_configuration = dict(self._mockserver_configuration)
+            mockserver_active = self._mockserver_active
+            mockserver_configured = self._mockserver_configured
         captured = (
             self._journal.list_entries()
             if self._traffic_inspector is None
@@ -295,11 +300,13 @@ class ProxyscopeTui(App[None]):
         if logs != self._last_logs:
             self._last_logs = logs
             self.query_one("#logs", Static).update(Text(_render_logs(logs)))
-        if mockserver_configuration != self._last_mockserver_configuration:
-            self._last_mockserver_configuration = mockserver_configuration
-            self.query_one("#mockserver-rules-content", Static).update(
-                Text(_render_mockserver_rules(mockserver_configuration))
+        self.query_one("#mockserver-rules-content", Static).update(
+            Text(
+                _render_mockserver_rules(
+                    mockserver_configuration, active=mockserver_active, configured=mockserver_configured
+                )
             )
+        )
         self.query_one("#status-line", Static).update(_render_status(entries, events))
         self.query_one("#config-line", Static).update(_render_configuration_summary(settings))
 
@@ -426,23 +433,32 @@ def _render_logs(entries: Iterable[str]) -> str:
     return "Logs\n\n" + ("\n".join(entries) or "No log entries yet.")
 
 
-def _render_mockserver_rules(configuration: dict[str, object]) -> str:
+def _render_mockserver_rules(
+    configuration: dict[str, object], *, active: bool = False, configured: bool = False
+) -> str:
+    state = "Mockserver: active" if active else "Mockserver: off"
+    if active != configured:
+        state += " · activation pending restart" if configured else " · deactivation pending restart"
+        state += "\nRestart ProxyScope to apply components.enabled."
+    elif not active:
+        state += "\nAdd mockserver to components.enabled in Configuration, save, then restart."
+    rendered = ["Mockserver Rules", state, ""]
     scenarios = configuration.get("scenarios")
     if not isinstance(scenarios, (list, tuple)) or not scenarios:
-        return "Mockserver Rules\n\nNo mock scenarios configured."
+        return "\n".join([*rendered, "No mock scenarios configured."])
 
-    rendered = ["Mockserver Rules", ""]
     for scenario_index, scenario in enumerate(scenarios):
         if not isinstance(scenario, dict):
             continue
-        rendered.extend(_render_mock_scenario(scenario, is_last=scenario_index == len(scenarios) - 1))
+        rendered.extend(_render_mock_scenario(scenario, active=active, is_last=scenario_index == len(scenarios) - 1))
     return "\n".join(rendered)
 
 
-def _render_mock_scenario(scenario: dict[str, object], *, is_last: bool) -> list[str]:
+def _render_mock_scenario(scenario: dict[str, object], *, active: bool, is_last: bool) -> list[str]:
     scenario_id = _display_value(scenario.get("id"), fallback="unnamed")
     name = _display_value(scenario.get("name"), fallback=scenario_id)
     enabled = "enabled" if scenario.get("enabled") is True else "disabled"
+    enabled += " · serving traffic" if active and scenario.get("enabled") is True else " · not serving traffic"
     branch = "└─" if is_last else "├─"
     continuation = "  " if is_last else "│ "
     responses = scenario.get("responses")

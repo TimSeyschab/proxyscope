@@ -314,7 +314,7 @@ class TestTuiComponent(unittest.TestCase):
         self.assertEqual(configuration_editor.saved, ['{"schema_version": 2, "settings": {}}\n'])
         self.assertEqual(
             status,
-            "Saved config.json. Runtime settings reloaded; startup-only changes require restart.",
+            "Restart required for startup-only changes.\nSaved config.json. Runtime settings reloaded.",
         )
 
     def test_configuration_save_requests_a_fresh_runtime_snapshot(self) -> None:
