@@ -8,8 +8,11 @@
 - Automated issue work requires the native Todo status and the explicit
   `ai-agent` label. Do not autonomously change security-sensitive proxy/TLS,
   certificate, credential or privacy behavior.
-- Do not change dependencies, workflows, agent rules, schemas or build
-  configuration; do not lower coverage or skip existing checks.
+- Changes may span all application layers, tests, documentation, examples
+  and schemas. Keep schema updates compatible and covered by tests; breaking
+  schema changes require human review before implementation.
+- Do not change dependencies, workflows, agent rules or build configuration;
+  do not lower coverage or skip existing checks.
 
 Validation (same checks as CI):
 

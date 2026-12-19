@@ -44,11 +44,17 @@ fails closed if the status metadata is unavailable. No Project board or
 Projects token is needed. Changes in status during the triage run are
 rechecked by the agent, but safe-output checks are not atomic.
 
-The coding agent can propose changes only to selected UI/mock/CLI paths,
-tests, documentation and examples. Protected files are blocked except README.
-Safety-sensitive proxy behavior remains a human-only area. Existing CI is
-unchanged. Agent reports are advisory; the reviewer remains responsible
-for validating changes and CI results.
+The coding agent may propose changes throughout `proxyscope/`, `tests/`,
+`docs/`, `examples/`, `schemas/` and `README.md`. This allows fixes spanning
+application, adapters, contracts and components. The safe-output allowlist
+limits PR changes, not repository reads. Protected files remain blocked except
+README; dependencies, CI workflows and agent instructions cannot be changed.
+
+The agent instructions prohibit autonomous changes to security-sensitive
+proxy behavior and breaking schema changes. These semantic restrictions
+are not path-based enforcement: the maintainer must review the draft PR,
+especially changes to networking, certificate handling and configuration.
+The existing CI validation checks remain required.
 
 ## Dependency caching
 
