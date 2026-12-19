@@ -1,0 +1,26 @@
+name: Initialize agent label
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - .github/workflows/agent-label.yml
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    if: github.repository == 'TimSeyschab/proxyscope' && github.ref == 'refs/heads/develop'
+    steps:
+      - name: Create opt-in label if missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh label list --limit 1000 --json name --jq '[.[] | select(.name == "ai-agent")] | length')" == 0 ]]; then
+            gh label create ai-agent --color 7057ff --description "Maintainer authorizes AI coding on a Todo issue"
+          fi
