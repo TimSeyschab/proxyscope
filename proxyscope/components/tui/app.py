@@ -148,7 +148,7 @@ class ProxyscopeTui(App[None]):
                         yield DataTable(id="requests")
                     with Vertical(id="detail-pane", classes="pane"):
                         yield Static("DETAIL", id="detail-title", classes="pane-title")
-                        yield Static(id="detail-tabs")
+                        yield Static(id="detail-tabs", markup=False)
                         with VerticalScroll(id="detail-scroll"):
                             yield Static(id="detail-body")
             with TabPane("Events", id="events-view"):

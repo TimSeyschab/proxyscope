@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from textual.widgets import Button, DataTable, Input, Static, TextArea
+from textual.widgets import Button, DataTable, Input, Static, TabbedContent, TextArea
 
 from proxyscope.adapters.journal import JournalAdapter, TrafficInspectorAdapter
 from proxyscope.adapters.sessions.json_export import export_entries, load_entries_from_json
@@ -131,6 +131,57 @@ class MutableJournal:
 
     def list_entries(self) -> tuple[CapturedExchange, ...]:
         return self.entries
+
+
+@pytest.mark.parametrize("size", [(80, 24), (120, 36)])
+@pytest.mark.parametrize("has_response", [True, False])
+def test_tab_labels_remain_visible_on_composed_screen(size: tuple[int, int], has_response: bool) -> None:
+    entry = StaticJournal().list_entries()[0]
+    app = ProxyscopeTui(MutableJournal((entry if has_response else replace(entry, response=None),)))
+    app.animation_level = "none"
+
+    async def exercise() -> None:
+        async with app.run_test(size=size) as pilot:
+
+            def screen_text() -> str:
+                return "\n".join(strip.text for strip in app.screen._compositor.render_strips())
+
+            navigation = app.query_one("ContentTabs")
+            navigation.focus()
+            for key, active, title in (
+                ("right", "events-view", "Events"),
+                ("right", "logs-view", "Logs"),
+                ("right", "mockserver-rules", "Mockserver Rules"),
+                ("right", "configuration", "Configuration"),
+                ("left", "mockserver-rules", "Mockserver Rules"),
+                ("left", "logs-view", "Logs"),
+                ("left", "events-view", "Events"),
+                ("left", "traffic", "Traffic"),
+            ):
+                await pilot.press(key)
+                await pilot.pause()
+                assert app.query_one(TabbedContent).active == active
+                assert title in screen_text().splitlines()[2]
+                assert "Traffic" in screen_text().splitlines()[2]
+
+            app.query_one("#requests", DataTable).focus()
+            await pilot.pause()
+            for key, selected, body in (
+                ("r", "[Request]", "GET /items HTTP/1.1"),
+                ("s", "[Response]", "200 OK" if has_response else "No response captured."),
+                ("r", "[Request]", "GET /items HTTP/1.1"),
+            ):
+                await pilot.press(key)
+                await pilot.pause()
+                visible = screen_text()
+                assert selected in visible
+                assert "Request" in visible and "Response" in visible
+                assert ("(pending)" in visible) is (not has_response)
+                assert body in visible
+                assert app.focused is app.query_one("#requests", DataTable)
+                assert "Traffic" in visible.splitlines()[2]
+
+    asyncio.run(exercise())
 
 
 class InMemoryConfigurationEditor:

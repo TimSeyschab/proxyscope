@@ -33,12 +33,15 @@ TabbedContent {
 }
 
 ContentTabs {
+    height: 4;
     background: #101315;
     border-bottom: solid #2f393e;
     padding: 0 1;
 }
 
 ContentTab {
+    height: 2;
+    border-top: solid transparent;
     background: #101315;
     color: #9eb6bd;
     padding: 0 1;
