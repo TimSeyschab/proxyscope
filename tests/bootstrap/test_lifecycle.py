@@ -227,6 +227,59 @@ class TestProxyApplicationLifecycle(unittest.TestCase):
         self.assertFalse(graph.mockserver.store.list_scenarios()[0].enabled)
         self.assertFalse(snapshots[0].mockserver_configuration["scenarios"][0]["enabled"])
 
+    def test_rejected_mockserver_edit_preserves_file_and_runtime_state(self) -> None:
+        scenarios = MockScenarioStore()
+        scenarios.add(
+            MockScenario(
+                "demo",
+                "Demo",
+                enabled=True,
+                responses=(MockResponse("mock-rule", "GET", "http://example.com/items", body="mocked"),),
+            )
+        )
+        document = ConfigDocument(
+            settings=RuntimeSettings.create(),
+            components=ComponentSettings(
+                enabled_components=("core", "mockserver"),
+                configurations=(("mockserver", mockserver_configuration_payload(scenarios)),),
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runtime-config.json"
+            JsonConfigRepository().save(path, document)
+            graph = create_runtime_object_graph(
+                host="127.0.0.1",
+                port=8080,
+                config_path=path,
+                mitm_enabled=False,
+                certs_dir=None,
+                edit_timeout_s=1,
+                server_factory=lambda *_args, **_kwargs: _FakeServer(),  # type: ignore[arg-type]
+            )
+            original_content = path.read_bytes()
+            original_document = graph.configuration.create_document()
+            original_scenarios = graph.mockserver.store.list_scenarios()
+            original_rules = graph.traffic_rules.list_rules()
+            self.assertTrue(original_rules)
+            invalid_configurations = (
+                {"scenarios": "invalid"},
+                {"scenarios": [{"id": "demo", "responses": "invalid"}]},
+                {"scenarios": [{"id": "demo", "responses": [{"id": "bad", "status": "invalid"}]}]},
+            )
+            for invalid in invalid_configurations:
+                with self.subTest(configuration=invalid):
+                    edited = json.loads(graph.configuration.load_json())
+                    edited["settings"]["log_level"] = "DEBUG"
+                    edited["components"]["configurations"]["mockserver"] = invalid
+
+                    with self.assertRaises(ValueError):
+                        graph.configuration.save_json(json.dumps(edited))
+
+                    self.assertEqual(path.read_bytes(), original_content)
+                    self.assertEqual(graph.configuration.create_document(), original_document)
+                    self.assertEqual(graph.mockserver.store.list_scenarios(), original_scenarios)
+                    self.assertEqual(graph.traffic_rules.list_rules(), original_rules)
+
     def test_shutdown_is_idempotent_and_joins_server_thread(self) -> None:
         server = _FakeServer()
         application = ProxyApplication(

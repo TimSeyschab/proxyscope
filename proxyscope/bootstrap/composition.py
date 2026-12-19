@@ -123,6 +123,9 @@ def create_runtime_object_graph(
             "mockserver", mockserver_configuration_payload(mockserver.store)
         ),
     )
+    configuration.add_document_validator(
+        lambda updated: mockserver_configuration_from_payload(updated.components.configuration_for("mockserver"))
+    )
     configuration.add_document_applied_handler(
         lambda updated: mockserver.replace_store(
             mockserver_configuration_from_payload(updated.components.configuration_for("mockserver"))
