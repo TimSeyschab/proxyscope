@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "settings": {
+    "mitm_enabled": false
+  },
+  "components": {
+    "enabled": [
+      "core",
+      "mockserver"
+    ],
+    "configurations": {
+      "mockserver": {
+        "scenarios": [
+          {
+            "id": "offline",
+            "enabled": true,
+            "responses": [
+              {
+                "id": "health",
+                "method": "GET",
+                "url": "http://api.example.test/health",
+                "status": 503,
+                "reason": "Service Unavailable",
+                "body": "offline"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
