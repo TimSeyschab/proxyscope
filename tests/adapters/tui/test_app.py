@@ -288,7 +288,7 @@ class TestTuiComponent(unittest.TestCase):
         self.assertEqual(logs, "Logs\n\nNo log entries yet.")
         self.assertIn("Offline API (id=offline) · enabled", mockserver_rules)
         self.assertIn("GET https://api.test/health → 503 Unavailable (id=health)", mockserver_rules)
-        self.assertEqual(status, "CAPTURED 1  COMPLETED 1  EVENTS 1")
+        self.assertEqual(status, "Showing 1 of 1 retained matches · Shown completed: 1 · Events (recent) 1")
         self.assertEqual(configuration, "LOG_LEVEL=INFO")
 
     def test_uses_the_legacy_operational_palette(self) -> None:
@@ -303,7 +303,10 @@ class TestTuiComponent(unittest.TestCase):
         entry = StaticJournal().list_entries()[0]
         event = ExchangeCompleted(request_id=entry.request_id, duration_ms=1)
 
-        self.assertEqual(_render_status((entry,), (event,)), "CAPTURED 1  COMPLETED 1  EVENTS 1")
+        self.assertEqual(
+            _render_status((entry,), (event,)),
+            "Showing 1 of 1 retained matches · Shown completed: 1 · Events (recent) 1",
+        )
         self.assertEqual(_render_configuration_summary({}), "WAITING FOR RUNTIME SNAPSHOT")
         self.assertEqual(
             _render_configuration_summary({"mitm": True, "log_level": "INFO"}), "LOG_LEVEL=INFO  MITM=True"
@@ -795,3 +798,75 @@ def test_request_table_formats_only_absolute_paths(path: str, expected: str) -> 
     entry = replace(StaticJournal().list_entries()[0], path=path, start_line=f"GET {path} HTTP/1.1")
     assert _request_row(entry)[3] == expected
     assert path in _render_detail(entry, "request")
+
+
+@pytest.mark.parametrize("count", [0, 50, 55])
+def test_retained_matches_window_and_clear_filters(count: int) -> None:
+    journal = RequestJournal()
+    journal.replace_entries([replace(recorded_exchange(), request_id=index + 1) for index in range(count)])
+    requests = RequestApplicationService(journal)
+    sessions = SessionApplicationService(journal, export_entries=export_entries, load_entries=load_entries_from_json)
+    app = ProxyscopeTui(JournalAdapter(journal), traffic_inspector=TrafficInspectorAdapter(requests, sessions))
+    for index in range(55):
+        app.handle_event(ExchangeCompleted(request_id=index, duration_ms=1))
+
+    async def exercise() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            shown = min(count, 50)
+            summary = f"Showing {shown} of {count} retained matches · Shown completed: {shown} · Events (recent) 50"
+            assert str(app.query_one("#status-line", Static).render()) == summary
+            assert summary in "\n".join(strip.text for strip in app.screen._compositor.render_strips())
+            assert app.query_one("#requests", DataTable).row_count == shown
+            await pilot.press("ctrl+f")
+            app.query_one("#filter-status", Input).value = "404"
+            await pilot.pause(0.3)
+            message = "No matches. Ctrl+L clears filters." if count else "No requests captured yet."
+            assert str(app.query_one("#main-title", Static).render()) == message
+            assert str(app.query_one("#detail-body", Static).render()) == message
+            await pilot.press("ctrl+l")
+            await pilot.pause(0.3)
+            assert app.query_one("#filter-status", Input).value == ""
+            assert app.query_one("#requests", DataTable).row_count == shown
+            await pilot.press("ctrl+e")
+            assert "all retained matches" in str(app.query_one("#export-scope", Static).render())
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("format_name", ["json", "har"])
+def test_export_count_uses_written_snapshot(format_name: str, tmp_path: Path) -> None:
+    journal = RequestJournal()
+    journal.replace_entries([replace(recorded_exchange(), request_id=index + 1) for index in range(55)])
+    requests = RequestApplicationService(journal)
+
+    def changing_export(entries, *, format_name, destination):
+        journal.replace_entries([])
+        return export_entries(entries, format_name=format_name, destination=destination)
+
+    sessions = SessionApplicationService(journal, export_entries=changing_export, load_entries=load_entries_from_json)
+    app = ProxyscopeTui(JournalAdapter(journal), traffic_inspector=TrafficInspectorAdapter(requests, sessions))
+
+    async def exercise() -> None:
+        async with app.run_test(size=(120, 36)) as pilot:
+            destination = tmp_path / f"snapshot.{format_name}"
+            app.query_one("#export-path", Input).value = str(destination)
+            app.query_one(f"#export-{format_name}", Button).press()
+            await pilot.pause()
+            payload = json.loads(destination.read_text())
+            entries = payload["entries"] if format_name == "json" else payload["log"]["entries"]
+            assert len(entries) == 55
+            assert not journal.list_entries()
+            assert f"Exported 55 exchanges as {format_name.upper()}" in str(
+                app.query_one("#traffic-feedback", Static).render()
+            )
+
+    asyncio.run(exercise())
+
+
+def test_completed_count_is_scoped_to_visible_window() -> None:
+    entry = StaticJournal().list_entries()[0]
+    entries = tuple(
+        replace(entry, request_id=index, response=None if index == 54 else entry.response) for index in range(55)
+    )
+    assert "Shown completed: 49" in _render_status(entries, ())
