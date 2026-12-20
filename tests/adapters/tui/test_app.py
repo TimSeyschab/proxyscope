@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from textual.containers import VerticalScroll
 from textual.widgets import Button, DataTable, Input, Static, TabbedContent, TextArea
 
 from proxyscope.adapters.journal import JournalAdapter, TrafficInspectorAdapter
@@ -51,7 +52,7 @@ def test_traffic_filters_export_and_live_focus(tmp_path: Path) -> None:
     app = ProxyscopeTui(JournalAdapter(journal), traffic_inspector=TrafficInspectorAdapter(requests, sessions))
 
     async def exercise() -> None:
-        async with app.run_test(size=(100, 30)) as pilot:
+        async with app.run_test(size=(120, 36)) as pilot:
             for name, value in (("host", "API.TEST"), ("method", "get"), ("status", "200"), ("text", "/items")):
                 app.query_one(f"#filter-{name}", Input).value = value
             await pilot.pause(0.3)
@@ -178,7 +179,7 @@ def test_tab_labels_remain_visible_on_composed_screen(size: tuple[int, int], has
                 assert "Request" in visible and "Response" in visible
                 assert ("(pending)" in visible) is (not has_response)
                 assert body in visible
-                assert app.focused is app.query_one("#requests", DataTable)
+                assert app.focused is app.query_one("#detail-scroll" if size[0] < 110 else "#requests")
                 assert "Traffic" in visible.splitlines()[2]
 
     asyncio.run(exercise())
@@ -702,3 +703,95 @@ def test_reader_anchors_retained_wrapped_history_and_clamps_eviction() -> None:
             assert reader.scroll_y == reader.max_scroll_y == 0
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("size", [(64, 20), (80, 20), (80, 24), (100, 30)])
+def test_compact_traffic_navigation_and_resize(size: tuple[int, int], tmp_path: Path) -> None:
+    journal = RequestJournal()
+    journal.replace_entries(
+        [
+            replace(recorded_exchange(path=f"http://api.test/items/{index}?page=1"), request_id=index + 1)
+            for index in range(16)
+        ]
+    )
+    requests = RequestApplicationService(journal)
+    sessions = SessionApplicationService(journal, export_entries=export_entries, load_entries=load_entries_from_json)
+    app = ProxyscopeTui(JournalAdapter(journal), traffic_inspector=TrafficInspectorAdapter(requests, sessions))
+    app.animation_level = "none"
+
+    async def exercise() -> None:
+        async with app.run_test(size=size) as pilot:
+
+            def visible() -> str:
+                return "\n".join(strip.text for strip in app.screen._compositor.render_strips())
+
+            table = app.query_one("#requests", DataTable)
+            assert app.has_class("compact")
+            assert all(text in visible() for text in ("200", "GET", "/items/15?page=1"))
+            assert table.size.height >= 6
+            await pilot.press("ctrl+f")
+            assert app.focused is app.query_one("#filter-host", Input)
+            await pilot.press(*"api.test")
+            await pilot.pause(0.3)
+            await pilot.press("escape")
+            assert "host: api" in visible()
+            table.move_cursor(row=3, animate=False)
+            await pilot.pause()
+            selected = app._selected_request_id
+            await pilot.press("enter")
+            assert app.focused is app.query_one("#detail-scroll", VerticalScroll)
+            assert "http://api.test/items/12?page=1" in str(app.query_one("#detail-body", Static).render())
+            await pilot.press("s", "end")
+            await pilot.pause()
+            assert "response-payload" in visible()
+            assert app.query_one("#detail-scroll", VerticalScroll).max_scroll_x == 0
+            await pilot.press("escape")
+            assert app.focused is table
+            assert app._selected_request_id == selected
+            await pilot.resize_terminal(140, 40)
+            await pilot.pause()
+            assert not app.has_class("compact")
+            assert app.query_one("#detail-pane").display
+            await pilot.press("enter")
+            await pilot.resize_terminal(*size)
+            await pilot.pause()
+            assert app._selected_request_id == selected
+            assert table.cursor_row == 3
+            assert app.focused is table
+            assert app.query_one("#main-pane").display
+            assert app.query_one("#filter-host", Input).value == "api.test"
+            assert "host: api" in visible()
+            await pilot.press("ctrl+e")
+            assert app.focused is app.query_one("#export-path", Input)
+            for format_name in ("json", "har"):
+                destination = tmp_path / f"traffic.{format_name}"
+                app.query_one("#export-path", Input).value = str(destination)
+                app.query_one(f"#export-{format_name}", Button).press()
+                await pilot.pause()
+                payload = json.loads(destination.read_text())
+                urls = (
+                    [entry["request"]["path"] for entry in payload["entries"]]
+                    if format_name == "json"
+                    else [entry["request"]["url"] for entry in payload["log"]["entries"]]
+                )
+                assert "http://api.test/items/12?page=1" in urls
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("http://api.test?x=1", "/?x=1"),
+        ("/items?x=1", "/items?x=1"),
+        ("/redirect?url=http://api.test", "/redirect?url=http://api.test"),
+        ("http://[invalid", "http://[invalid"),
+        ("*", "*"),
+    ],
+)
+def test_request_table_formats_only_absolute_paths(path: str, expected: str) -> None:
+    from proxyscope.components.tui.app import _request_row
+
+    entry = replace(StaticJournal().list_entries()[0], path=path, start_line=f"GET {path} HTTP/1.1")
+    assert _request_row(entry)[3] == expected
+    assert path in _render_detail(entry, "request")

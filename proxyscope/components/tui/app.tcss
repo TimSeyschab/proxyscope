@@ -182,3 +182,44 @@ TabPane {
     color: #a8ada7;
     padding: 0 1;
 }
+
+#filter-summary {
+    display: none;
+    height: 1;
+    color: #d9a94f;
+}
+
+.compact #filter-summary {
+    display: block;
+}
+
+.compact .traffic-controls {
+    display: none;
+}
+
+.compact.controls-open .traffic-controls {
+    display: block;
+}
+
+.compact #main-pane,
+.compact #detail-pane {
+    width: 1fr;
+    min-width: 0;
+}
+
+.compact #detail-pane,
+.compact.detail-open #main-pane {
+    display: none;
+}
+
+.compact.detail-open #detail-pane {
+    display: block;
+}
+
+.compact ContentTabs {
+    height: 3;
+}
+
+#detail-scroll {
+    overflow-x: hidden;
+}

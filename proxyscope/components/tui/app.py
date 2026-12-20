@@ -3,12 +3,15 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable
 from threading import Lock
+from urllib.parse import urlsplit
 
 from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.events import Resize
+from textual.geometry import Size
 from textual.widgets import Button, DataTable, Footer, Header, Input, Static, TabbedContent, TabPane, TextArea
 
 from proxyscope.components.tui.widgets.reader import ReadingPane
@@ -24,7 +27,7 @@ MAX_VISIBLE_ITEMS = 50
 MAX_LOG_ENTRIES = 500
 MOCK_BODY_PREVIEW_LENGTH = 80
 DETAIL_BODY_PREVIEW_BYTES = 8_192
-REQUEST_COLUMNS = ("ID", "Status", "Method", "Host", "Path", "Duration")
+REQUEST_COLUMNS = ("ID", "Status", "Method", "Path", "Host", "Duration")
 
 
 class RuntimeEventBuffer:
@@ -93,6 +96,9 @@ class ProxyscopeTui(App[None]):
         Binding("r", "show_request", "Request"),
         Binding("s", "show_response", "Response"),
         Binding("ctrl+s", "save_configuration", "Save config"),
+        Binding("escape", "traffic_back", "Back"),
+        Binding("ctrl+f", "traffic_controls('filter-host')", "Filters"),
+        Binding("ctrl+e", "traffic_controls('export-path')", "Export"),
     ]
 
     def __init__(
@@ -120,6 +126,7 @@ class ProxyscopeTui(App[None]):
         self._last_logs: tuple[str, ...] | None = None
         self._selected_request_id: int | None = None
         self._detail_tab = "request"
+        self._detail_open = False
         self._settings: dict[str, object] = {}
         self._mockserver_configuration: dict[str, object] = {}
         self._mockserver_active = False
@@ -142,6 +149,7 @@ class ProxyscopeTui(App[None]):
                         yield Button("Export JSON", id="export-json", classes="traffic-export")
                         yield Button("Export HAR", id="export-har", classes="traffic-export")
                     yield Static(id="traffic-feedback", markup=False)
+                    yield Static(id="filter-summary", markup=False)
                 with Horizontal(id="traffic-view"):
                     with Vertical(id="main-pane", classes="pane"):
                         yield Static("TRAFFIC", id="main-title", classes="pane-title")
@@ -174,10 +182,56 @@ class ProxyscopeTui(App[None]):
         table = self.query_one("#requests", DataTable)
         table.cursor_type = "row"
         table.zebra_stripes = True
-        table.add_columns(*REQUEST_COLUMNS)
+        for label, width in zip(REQUEST_COLUMNS, (3, 6, 7, 28, 16, 10), strict=True):
+            table.add_column(label, width=width)
         self._refresh()
         table.focus()
         self.set_interval(0.25, self._refresh_if_needed)
+        self._resize_traffic()
+        if self._traffic_inspector is not None:
+            self.update_traffic_filter()
+
+    def on_resize(self, event: Resize) -> None:
+        if self.is_mounted:
+            if self.focused is self.query_one("#requests", DataTable):
+                self._detail_open = False
+            self._resize_traffic(event.size)
+
+    def _resize_traffic(self, size: Size | None = None) -> None:
+        size = size or self.size
+        compact = size.width < 110 or size.height < 28
+        self.set_class(compact, "compact")
+        self.set_class(compact and self._detail_open, "detail-open")
+        if not compact:
+            self.remove_class("controls-open")
+        elif not self._detail_open and self.focused is self.query_one("#detail-scroll", VerticalScroll):
+            self.query_one("#requests", DataTable).focus()
+
+    def action_open_detail(self) -> None:
+        if self.focused is self.query_one("#requests", DataTable):
+            self._detail_open = True
+            self._resize_traffic()
+            if self.has_class("compact"):
+                self.query_one("#detail-scroll", VerticalScroll).focus()
+
+    def action_traffic_back(self) -> None:
+        if self.query_one(TabbedContent).active == "traffic":
+            self._detail_open = False
+            self.remove_class("controls-open")
+            self._resize_traffic()
+            self.query_one("#requests", DataTable).focus()
+
+    def action_traffic_controls(self, target: str) -> None:
+        if self._traffic_inspector is not None:
+            self.query_one(TabbedContent).active = "traffic"
+            self._detail_open = False
+            self._resize_traffic()
+            self.add_class("controls-open")
+            self.query_one(f"#{target}", Input).focus()
+
+    @on(DataTable.RowSelected, "#requests")
+    def open_selected_detail(self) -> None:
+        self.action_open_detail()
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         event.stop()
@@ -204,6 +258,14 @@ class ProxyscopeTui(App[None]):
             text=self.query_one("#filter-text", Input).value,
         )
         feedback.update("")
+        active = [
+            f"{name}: {self.query_one(f'#filter-{name}', Input).value}"
+            for name in ("host", "method", "status", "text")
+            if self.query_one(f"#filter-{name}", Input).value
+        ]
+        self.query_one("#filter-summary", Static).update(
+            "Filters: " + (", ".join(active) if active else "none") + " · Ctrl+F filters · Ctrl+E export"
+        )
         self._request_refresh()
 
     @on(Button.Pressed, ".traffic-export")
@@ -226,10 +288,12 @@ class ProxyscopeTui(App[None]):
         feedback.update(f"Exported {format_name.upper()} to {path}")
 
     def action_show_request(self) -> None:
+        self.action_open_detail()
         self._detail_tab = "request"
         self._refresh_detail()
 
     def action_show_response(self) -> None:
+        self.action_open_detail()
         self._detail_tab = "response"
         self._refresh_detail()
 
@@ -338,9 +402,9 @@ class ProxyscopeTui(App[None]):
 def _request_row(entry: CapturedExchange) -> tuple[str, str, str, str, str, str]:
     response = "---" if entry.response is None else str(entry.response.status_code)
     host = entry.target_host or _host_from_url(entry.url) or "-"
-    path = entry.path or _path_from_url(entry.url) or "-"
+    path = _path_from_url(entry.path) or entry.path or _path_from_url(entry.url) or "-"
     duration = "-" if entry.duration_ms is None else f"{entry.duration_ms:.1f}ms"
-    return str(entry.request_id), response, entry.method, host, path, duration
+    return str(entry.request_id), response, entry.method, path, host, duration
 
 
 def _render_detail(entry: CapturedExchange | None, tab: str) -> str:
@@ -520,7 +584,10 @@ def _host_from_url(url: str | None) -> str | None:
 
 
 def _path_from_url(url: str | None) -> str | None:
-    if url is None or "://" not in url:
+    if url is None or not url.lower().startswith(("http://", "https://")):
         return None
-    parts = url.split("://", 1)[1].split("/", 1)
-    return "/" + parts[1] if len(parts) == 2 else "/"
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
