@@ -30,26 +30,48 @@ For available startup options, use the CLI help:
 poetry run proxyscope --help
 ```
 
-Point a client at the proxy:
+### First HTTP Mock
+
+From the repository root, copy the [HTTP mock example](examples/runtime-config.http-mock.json)
+and start the proxy:
 
 ```bash
-curl -x http://127.0.0.1:8080 http://example.com/
+cp examples/runtime-config.http-mock.json demo.json
+poetry run proxyscope --host 127.0.0.1 --port 19321 --config demo.json
 ```
 
-Stop the CLI with Ctrl+C.
-
-Enable the terminal UI in the runtime configuration, then start
-the proxy normally:
+In another terminal, send a request through it:
 
 ```bash
-poetry run proxyscope --config ./runtime-config.json
+curl -i --noproxy '' -x http://127.0.0.1:19321 http://api.example.test/health
 ```
 
-Add `tui` to `components.enabled` to activate the TUI. The Traffic tab shows
-the latest 50 matching exchanges and their request and response details. Host,
-method, status and text filters work together. Use **Export JSON** or **Export
-HAR** to write all matching exchanges currently retained in the journal to the
-path entered in the export field.
+Expect status `503 Service Unavailable` and body `offline`. Curl exits successfully
+for this HTTP response; the 503 is the configured mock result. Stop the proxy with
+**Ctrl+C** in its terminal.
+
+The client connects to `127.0.0.1:19321` and sends the target URL through the proxy.
+`--noproxy ''` ensures curl uses the proxy even when a local bypass list is set.
+The enabled mock answers this exact HTTP method and URL locally, so this request
+needs no upstream server, DNS setup or CA. Other requests can forward upstream.
+
+To inspect the exchange, stop the proxy, add `"tui"` to `components.enabled` in
+`demo.json` (making it `["core", "mockserver", "tui"]`), and restart with the same
+command. Run curl again, then select the exchange in the **Traffic** tab to view
+its request and response details. Host, method, status and text filters work
+together. Use **Export JSON** or **Export HAR** to write all matching exchanges
+currently retained in the journal to the path entered in the export field.
+
+To turn off this mock, open the **Configuration** tab, set the `offline` scenario's
+`enabled` field to `false` in the JSON editor, and press **Ctrl+S**. Subsequent
+matching requests will forward upstream; the synthetic example host has no
+upstream service, so do not expect the mock response after disabling it. Without
+the TUI, stop the proxy, edit `demo.json`, and restart.
+
+This example uses plain HTTP with interception disabled. HTTPS clients normally
+create opaque tunnels; matching HTTPS mocks requires the separate
+[HTTPS interception setup](#https-interception), including client trust of the
+local CA.
 
 The other tabs show runtime events, logs, mockserver rules and configuration.
 With a configuration file attached, use the JSON editor and **Ctrl+S** to save
@@ -75,7 +97,8 @@ A minimal configuration is:
 ```
 
 Ready-to-run files are available as
-[minimal configuration](examples/runtime-config.minimal.json) and
+[minimal configuration](examples/runtime-config.minimal.json),
+[HTTP mock](examples/runtime-config.http-mock.json), and
 [complete configuration](examples/runtime-config.maximal.json).
 
 The supported format is `schema_version: 2`. Static responses belong to traffic
@@ -97,28 +120,8 @@ scenarios belong in `components.configurations.mockserver`, as described by its
 for executable examples. Changes made through services that save configuration
 are persisted when a configuration path is attached.
 
-For example, a mockserver scenario is configured as:
-
-```json
-{
-  "components": {
-    "configurations": {
-      "mockserver": {
-        "scenarios": [
-          {
-            "id": "offline",
-            "name": "Offline API",
-            "enabled": false,
-            "responses": [
-              {"id": "health", "method": "GET", "url": "https://api.example.test/health", "status": 503, "body": "offline"}
-            ]
-          }
-        ]
-      }
-    }
-  }
-}
-```
+For a complete enabled mockserver scenario, copy the
+[HTTP mock example](examples/runtime-config.http-mock.json) used in the quick start.
 
 ### Upgrade from version 1
 

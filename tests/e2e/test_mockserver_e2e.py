@@ -5,11 +5,64 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from proxyscope.application.events import MockResponseServed
 from proxyscope.bootstrap.composition import create_runtime_object_graph
+
+
+@pytest.mark.skipif(shutil.which("curl") is None, reason="curl is required for this end-to-end test")
+def test_shipped_http_mock_example_serves_curl_without_upstream(tmp_path: Path) -> None:
+    example = Path(__file__).resolve().parents[2] / "examples" / "runtime-config.http-mock.json"
+    path = tmp_path / "demo.json"
+    shutil.copyfile(example, path)
+    graph = create_runtime_object_graph(
+        host="127.0.0.1",
+        port=0,
+        config_path=path,
+        mitm_enabled=False,
+        certs_dir=None,
+        edit_timeout_s=1,
+    )
+    thread = threading.Thread(target=graph.server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = graph.server.server_address
+        with patch(
+            "proxyscope.adapters.proxy.upstream.forwarding.requests.request",
+            side_effect=AssertionError("The shipped mock must not contact an upstream"),
+        ) as upstream:
+            result = subprocess.run(
+                [
+                    "curl",
+                    "--silent",
+                    "--show-error",
+                    "-i",
+                    "--noproxy",
+                    "",
+                    "-x",
+                    f"http://{host}:{port}",
+                    "http://api.example.test/health",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            assert result.returncode == 0, result.stderr
+            headers, body = result.stdout.split("\n\n", 1)
+            assert headers.splitlines()[0] == "HTTP/1.0 503 Service Unavailable"
+            assert body == "offline"
+            upstream.assert_not_called()
+    finally:
+        graph.server.shutdown()
+        graph.server.server_close()
+        thread.join(timeout=2)
+        graph.event_bus.shutdown()
+        graph.event_store.close()
+    assert not thread.is_alive()
 
 
 def test_mockserver_configuration_serves_response_through_proxy() -> None:

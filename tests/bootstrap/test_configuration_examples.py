@@ -27,7 +27,7 @@ def test_readme_version_two_configurations_match_the_runtime_schema() -> None:
         assert parse_config_payload(serialize_config_document(document)) == document
 
 
-@pytest.mark.parametrize("variant", ["minimal", "maximal"])
+@pytest.mark.parametrize("variant", ["minimal", "maximal", "http-mock"])
 def test_configuration_examples_match_schemas_and_roundtrip(variant: str) -> None:
     payload = json.loads((PROJECT_ROOT / "examples" / f"runtime-config.{variant}.json").read_text(encoding="utf-8"))
     runtime_schema = json.loads((PROJECT_ROOT / "schemas" / "runtime-config.schema.json").read_text(encoding="utf-8"))
