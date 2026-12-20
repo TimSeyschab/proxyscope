@@ -4,7 +4,7 @@ from proxyscope.application.requests.filters import RequestFilter
 from proxyscope.application.requests.service import RequestApplicationService
 from proxyscope.application.sessions import SessionApplicationService
 from proxyscope.contracts.ports import CapturedExchange, CapturedResponse
-from proxyscope.contracts.ports.traffic import TrafficFilter
+from proxyscope.contracts.ports.traffic import TrafficExportResult, TrafficFilter
 
 
 class JournalAdapter:
@@ -27,9 +27,10 @@ class TrafficInspectorAdapter:
     def list_entries(self, criteria: TrafficFilter) -> tuple[CapturedExchange, ...]:
         return tuple(_capture(entry) for entry in self._select(criteria))
 
-    def export(self, criteria: TrafficFilter, *, format_name: str, destination: str) -> str:
-        path = self._sessions.export_snapshot(self._select(criteria), format_name=format_name, destination=destination)
-        return str(path)
+    def export(self, criteria: TrafficFilter, *, format_name: str, destination: str) -> TrafficExportResult:
+        entries = self._select(criteria)
+        path = self._sessions.export_snapshot(entries, format_name=format_name, destination=destination)
+        return TrafficExportResult(path=str(path), count=len(entries))
 
     def _select(self, criteria: TrafficFilter) -> list[LoggedExchange]:
         return self._requests.list_entries(

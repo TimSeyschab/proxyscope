@@ -98,6 +98,7 @@ class ProxyscopeTui(App[None]):
         Binding("ctrl+s", "save_configuration", "Save config"),
         Binding("escape", "traffic_back", "Back"),
         Binding("ctrl+f", "traffic_controls('filter-host')", "Filters"),
+        Binding("ctrl+l", "clear_filters", "Clear filters", priority=True),
         Binding("ctrl+e", "traffic_controls('export-path')", "Export"),
     ]
 
@@ -148,6 +149,7 @@ class ProxyscopeTui(App[None]):
                         yield Input(placeholder="Export file path", id="export-path")
                         yield Button("Export JSON", id="export-json", classes="traffic-export")
                         yield Button("Export HAR", id="export-har", classes="traffic-export")
+                    yield Static("Export: all retained matches (including rows outside the window).", id="export-scope")
                     yield Static(id="traffic-feedback", markup=False)
                     yield Static(id="filter-summary", markup=False)
                 with Horizontal(id="traffic-view"):
@@ -264,9 +266,15 @@ class ProxyscopeTui(App[None]):
             if self.query_one(f"#filter-{name}", Input).value
         ]
         self.query_one("#filter-summary", Static).update(
-            "Filters: " + (", ".join(active) if active else "none") + " · Ctrl+F filters · Ctrl+E export"
+            "Filters: " + (", ".join(active) if active else "none") + " · Ctrl+L clear · Ctrl+F filters · Ctrl+E export"
         )
         self._request_refresh()
+
+    def action_clear_filters(self) -> None:
+        if self._traffic_inspector is not None:
+            for name in ("host", "method", "status", "text"):
+                self.query_one(f"#filter-{name}", Input).value = ""
+            self.update_traffic_filter()
 
     @on(Button.Pressed, ".traffic-export")
     def export_traffic(self, event: Button.Pressed) -> None:
@@ -279,13 +287,13 @@ class ProxyscopeTui(App[None]):
             return
         format_name = "json" if event.button.id == "export-json" else "har"
         try:
-            path = self._traffic_inspector.export(
+            result = self._traffic_inspector.export(
                 self._traffic_filter, format_name=format_name, destination=destination
             )
         except (OSError, ValueError) as exc:
             feedback.update(f"Export failed: {exc}")
             return
-        feedback.update(f"Exported {format_name.upper()} to {path}")
+        feedback.update(f"Exported {result.count} exchanges as {format_name.upper()} to {result.path}")
 
     def action_show_request(self) -> None:
         self.action_open_detail()
@@ -370,7 +378,13 @@ class ProxyscopeTui(App[None]):
                 mockserver_configuration, active=mockserver_active, configured=mockserver_configured
             )
         )
-        self.query_one("#status-line", Static).update(_render_status(entries, events))
+        self.query_one("#status-line", Static).update(_render_status(captured, events))
+        empty_message = (
+            "No requests captured yet." if not self._journal.list_entries() else "No matches. Ctrl+L clears filters."
+        )
+        self.query_one("#main-title", Static).update("TRAFFIC" if entries else empty_message)
+        if not entries:
+            self.query_one("#detail-body", Static).update(empty_message)
         self.query_one("#config-line", Static).update(_render_configuration_summary(settings))
 
     def _refresh_requests(self, entries: tuple[CapturedExchange, ...]) -> None:
@@ -559,8 +573,12 @@ def _mock_body_preview(value: object) -> str:
 
 
 def _render_status(entries: tuple[CapturedExchange, ...], events: tuple[RuntimeEvent, ...]) -> str:
-    completed = sum(entry.response is not None for entry in entries)
-    return f"CAPTURED {len(entries)}  COMPLETED {completed}  EVENTS {len(events)}"
+    visible = _visible_exchanges(entries)
+    completed = sum(entry.response is not None for entry in visible)
+    return (
+        f"Showing {len(visible)} of {len(entries)} retained matches · "
+        f"Shown completed: {completed} · Events (recent) {len(events)}"
+    )
 
 
 def _render_configuration_summary(settings: dict[str, object]) -> str:

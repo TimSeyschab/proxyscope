@@ -12,7 +12,13 @@ class TrafficFilter:
     text: str = ""
 
 
+@dataclass(frozen=True)
+class TrafficExportResult:
+    path: str
+    count: int
+
+
 class TrafficInspector(Protocol):
     def list_entries(self, criteria: TrafficFilter) -> tuple[CapturedExchange, ...]: ...
 
-    def export(self, criteria: TrafficFilter, *, format_name: str, destination: str) -> str: ...
+    def export(self, criteria: TrafficFilter, *, format_name: str, destination: str) -> TrafficExportResult: ...

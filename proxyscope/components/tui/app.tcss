@@ -223,3 +223,11 @@ TabPane {
 #detail-scroll {
     overflow-x: hidden;
 }
+
+.compact #export-scope {
+    display: none;
+}
+
+.compact.controls-open #export-scope {
+    display: block;
+}
