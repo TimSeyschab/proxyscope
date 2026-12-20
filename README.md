@@ -73,6 +73,13 @@ create opaque tunnels; matching HTTPS mocks requires the separate
 [HTTPS interception setup](#https-interception), including client trust of the
 local CA.
 
+Below 110 columns or 28 lines, Traffic uses the full width for the list.
+Press **Enter** for details, **r** for the request or **s** for the response,
+and **Escape** to return to the same row. **Ctrl+F** opens the filters and
+**Ctrl+E** opens export controls; **Escape** hides the controls again. Active
+filters remain indicated above the list. The table shows relative paths and
+queries; details and exports retain full URLs.
+
 The other tabs show runtime events, logs, mockserver rules and configuration.
 With a configuration file attached, use the JSON editor and **Ctrl+S** to save
 settings, traffic rules and mock scenarios. Startup-only settings take effect
